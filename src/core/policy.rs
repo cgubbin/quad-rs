@@ -20,8 +20,6 @@ use nalgebra::ComplexField;
 use num_traits::{Float, FromPrimitive};
 use std::ops::Range;
 
-use super::IntegratorError;
-
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RangeSplitError<C: ComplexField> {
     #[error("segment too small: minimum {minimum_segment_width:?} around {center:?}")]
