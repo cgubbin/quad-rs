@@ -36,7 +36,7 @@
 //! quadrature nodes are mapped into the physical integration domain.
 
 use crate::{
-    ComplexScalar, Contour, ContourPiece, ContourSegment, Integrable, IntegrableFloat,
+    ComplexScalar, Contour, ContourPiece, ContourSegment, FallibleIntegrable, IntegrableFloat,
     IntegrationOutput, IntegrationState, IntegrationSummary, IntegratorConfig, LineSegment,
     core::{GaussKronrod, IntegratorError, PathKey},
 };
@@ -136,14 +136,14 @@ where
 /// to focus solely on adaptive refinement and convergence management.
 impl<P, Piece, F> FallibleProcedure<P> for Integrator<Piece, F>
 where
-    P: Integrable<Float = F>,
+    P: FallibleIntegrable<Float = F>,
     Piece: ContourPiece<Float = F, Input = P::Input>,
-    <P as Integrable>::Output: IntegrationOutput<Piece::Input, Float = F>,
+    <P as FallibleIntegrable>::Output: IntegrationOutput<Piece::Input, Float = F>,
     F: IntegrableFloat,
 {
     type Output = IntegrationSummary<P::Input, P::Output, F>;
     type State = IntegrationState<Piece, P::Output, F>;
-    type Error = IntegratorError<P::Input>;
+    type Error = IntegratorError<P::Input, P::Error>;
 
     const NAME: &'static str = "gauss-kronrod adaptive integrator";
 

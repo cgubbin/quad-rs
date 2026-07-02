@@ -34,14 +34,17 @@
 //!
 //! This ensures that the segment contributing the largest estimated error is
 //! always returned first.
-use crate::{
-    ContourPiece, IntegrationOutput,
-    core::{IntegratorError, Segment},
-};
+use crate::{ContourPiece, IntegrationOutput, core::Segment};
 
 use num_traits::Float;
 use ordered_float::NotNan;
 use std::collections::BinaryHeap;
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum SegmentHeapError {
+    #[error("non finite segment error estimate")]
+    NonFiniteErrorEstimate,
+}
 
 /// Collection of active integration segments ordered by local error.
 ///
@@ -131,9 +134,9 @@ where
     ///
     /// Returns [`IntegratorError::NonFiniteErrorEstimate`] if the segment error
     /// is `NaN`.
-    pub fn push(&mut self, segment: Segment<P, O, F>) -> Result<(), IntegratorError<P::Input>> {
+    pub fn push(&mut self, segment: Segment<P, O, F>) -> Result<(), SegmentHeapError> {
         let error =
-            NotNan::new(segment.error).map_err(|_| IntegratorError::NonFiniteErrorEstimate)?;
+            NotNan::new(segment.error).map_err(|_| SegmentHeapError::NonFiniteErrorEstimate)?;
 
         let entry = HeapEntry {
             error,
@@ -343,7 +346,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(IntegratorError::NonFiniteErrorEstimate)
+            Err(SegmentHeapError::NonFiniteErrorEstimate)
         ));
     }
 

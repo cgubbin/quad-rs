@@ -1,6 +1,9 @@
+use super::policy::RangeSplitError;
+use crate::storage::SegmentHeapError;
+
 #[derive(thiserror::Error, Debug, PartialEq)]
 /// Error type for integrator
-pub enum IntegratorError<T> {
+pub enum IntegratorError<T, E> {
     #[error("exceeded the maximum number of function evaluations before convergence")]
     ExceededMaxFunctionEvaluations,
     #[error("non-finite error estimate")]
@@ -15,4 +18,24 @@ pub enum IntegratorError<T> {
     PossibleSingularity { singularity: T },
     #[error("refined contour piece smaller than minimum")]
     PieceTooSmall,
+    #[error("error in user code")]
+    User(E),
+}
+
+impl<T, E> From<SegmentHeapError> for IntegratorError<T, E> {
+    fn from(value: SegmentHeapError) -> Self {
+        match value {
+            SegmentHeapError::NonFiniteErrorEstimate => Self::NonFiniteErrorEstimate,
+        }
+    }
+}
+
+impl<T: nalgebra::ComplexField, E> From<RangeSplitError<T>> for IntegratorError<T, E> {
+    fn from(value: RangeSplitError<T>) -> Self {
+        match value {
+            RangeSplitError::SegmentTooSmall { center, .. } => Self::PossibleSingularity {
+                singularity: center,
+            },
+        }
+    }
 }

@@ -170,9 +170,10 @@ mod storage;
 pub use config::IntegratorConfig;
 pub use contour::{CircularArc, Contour, ContourSegment, IndentSide, LineSegment};
 pub use core::IntegratorError;
-pub use integrable::{ComplexScalar, Integrable, IntegrableFloat};
+pub use integrable::{ComplexScalar, FallibleIntegrable, Integrable, IntegrableFloat};
 pub use output::{ErrorNorm, IntegrationOutput};
 
+use integrable::Infallible;
 pub(crate) use state::IntegrationSummary;
 
 pub(crate) use contour::ContourPiece;
@@ -219,11 +220,91 @@ pub fn integrate_complex<F, P>(
     problem: P,
     contour: Contour<F>,
     config: IntegratorConfig<F>,
-) -> Result<IntegrationResult<P::Input, P::Output, F>, IntegratorError<P::Input>>
+) -> Result<
+    IntegrationResult<P::Input, P::Output, F>,
+    IntegratorError<P::Input, std::convert::Infallible>,
+>
 where
     F: IntegrableFloat + ComplexScalar,
     P: Integrable<Float = F, Input = <F as ComplexScalar>::Complex>,
     <P as Integrable>::Output: IntegrationOutput<P::Input, Float = F>,
+{
+    let contour = config.deform_contour(contour);
+
+    let integrator = Integrator::complex_contour(contour, &config);
+
+    integrator
+        .build_for(Infallible(problem))
+        .with_initial_state(IntegrationState::new())
+        .and_policy(AbsoluteTolerancePolicy::new(
+            config.absolute_tolerance,
+            config.tolerance_window,
+        ))
+        .and_policy(RelativeTolerancePolicy::new(
+            config.relative_tolerance,
+            config.tolerance_window,
+        ))
+        .finalise()
+        .run()
+        .map(|output| {
+            IntegrationResult::from_parts(output.result, output.summary, output.termination)
+        })
+        .map_err(|EngineFailure::Procedure { error, state: _ }| error)
+}
+
+pub fn integrate_interval<F, P>(
+    problem: P,
+    interval: Range<F>,
+    config: IntegratorConfig<F>,
+) -> Result<IntegrationResult<F, P::Output, F>, IntegratorError<F, std::convert::Infallible>>
+where
+    F: IntegrableFloat + ComplexField<RealField = F>,
+    P: Integrable<Float = F, Input = F>,
+    <P as Integrable>::Output: IntegrationOutput<P::Input, Float = F>,
+{
+    integrate_real(problem, vec![interval.start, interval.end], config)
+}
+
+pub fn integrate_real<F, P>(
+    problem: P,
+    points: Vec<F>,
+    config: IntegratorConfig<F>,
+) -> Result<IntegrationResult<F, P::Output, F>, IntegratorError<F, std::convert::Infallible>>
+where
+    F: IntegrableFloat + ComplexField<RealField = F>,
+    P: Integrable<Float = F, Input = F>,
+    <P as Integrable>::Output: IntegrationOutput<P::Input, Float = F>,
+{
+    let integrator = Integrator::real_piecewise_linear(points, &config);
+
+    integrator
+        .build_for(Infallible(problem))
+        .with_initial_state(IntegrationState::new())
+        .and_policy(AbsoluteTolerancePolicy::new(
+            config.absolute_tolerance,
+            config.tolerance_window,
+        ))
+        .and_policy(RelativeTolerancePolicy::new(
+            config.relative_tolerance,
+            config.tolerance_window,
+        ))
+        .finalise()
+        .run()
+        .map(|output| {
+            IntegrationResult::from_parts(output.result, output.summary, output.termination)
+        })
+        .map_err(|EngineFailure::Procedure { error, state: _ }| error)
+}
+
+pub fn integrate_complex_fallible<F, P>(
+    problem: P,
+    contour: Contour<F>,
+    config: IntegratorConfig<F>,
+) -> Result<IntegrationResult<P::Input, P::Output, F>, IntegratorError<P::Input, P::Error>>
+where
+    F: IntegrableFloat + ComplexScalar,
+    P: FallibleIntegrable<Float = F, Input = <F as ComplexScalar>::Complex>,
+    <P as FallibleIntegrable>::Output: IntegrationOutput<P::Input, Float = F>,
 {
     let contour = config.deform_contour(contour);
 
@@ -248,28 +329,28 @@ where
         .map_err(|EngineFailure::Procedure { error, state: _ }| error)
 }
 
-pub fn integrate_interval<F, P>(
+pub fn integrate_interval_fallible<F, P>(
     problem: P,
     interval: Range<F>,
     config: IntegratorConfig<F>,
-) -> Result<IntegrationResult<F, P::Output, F>, IntegratorError<F>>
+) -> Result<IntegrationResult<F, P::Output, F>, IntegratorError<F, P::Error>>
 where
     F: IntegrableFloat + ComplexField<RealField = F>,
-    P: Integrable<Float = F, Input = F>,
-    <P as Integrable>::Output: IntegrationOutput<P::Input, Float = F>,
+    P: FallibleIntegrable<Float = F, Input = F>,
+    <P as FallibleIntegrable>::Output: IntegrationOutput<P::Input, Float = F>,
 {
-    integrate_real(problem, vec![interval.start, interval.end], config)
+    integrate_real_fallible(problem, vec![interval.start, interval.end], config)
 }
 
-pub fn integrate_real<F, P>(
+pub fn integrate_real_fallible<F, P>(
     problem: P,
     points: Vec<F>,
     config: IntegratorConfig<F>,
-) -> Result<IntegrationResult<F, P::Output, F>, IntegratorError<F>>
+) -> Result<IntegrationResult<F, P::Output, F>, IntegratorError<F, P::Error>>
 where
     F: IntegrableFloat + ComplexField<RealField = F>,
-    P: Integrable<Float = F, Input = F>,
-    <P as Integrable>::Output: IntegrationOutput<P::Input, Float = F>,
+    P: FallibleIntegrable<Float = F, Input = F>,
+    <P as FallibleIntegrable>::Output: IntegrationOutput<P::Input, Float = F>,
 {
     let integrator = Integrator::real_piecewise_linear(points, &config);
 

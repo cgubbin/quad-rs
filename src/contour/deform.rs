@@ -107,6 +107,7 @@ mod contour_indent_tests {
     use super::*;
     use num_complex::Complex;
 
+    use crate::Infallible;
     use crate::contour::ContourPiece;
 
     const TOL: f64 = 1e-12;
@@ -231,7 +232,7 @@ mod contour_indent_tests {
 
         let arc = CircularArc::new(Complex::new(0.0, 0.0), 1.0, std::f64::consts::PI, 0.0);
 
-        let f = ComplexFn(|z: &Complex<f64>| Complex::new(1.0, 0.0) / *z);
+        let f = Infallible(ComplexFn(|z: &Complex<f64>| Complex::new(1.0, 0.0) / *z));
 
         let segment = gk
             .integrate_piece(&f, &arc, crate::core::PathKey::new(0), false)
@@ -243,7 +244,7 @@ mod contour_indent_tests {
     #[test]
     fn left_and_right_indents_have_opposite_inverse_z_arc_contributions() {
         let gk = crate::core::GaussKronrod::<f64>::default();
-        let f = ComplexFn(|z: &Complex<f64>| Complex::new(1.0, 0.0) / *z);
+        let f = Infallible(ComplexFn(|z: &Complex<f64>| Complex::new(1.0, 0.0) / *z));
 
         let z0 = Complex::new(-1.0, 0.0);
         let z1 = Complex::new(1.0, 0.0);

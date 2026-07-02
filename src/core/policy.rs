@@ -22,6 +22,15 @@ use std::ops::Range;
 
 use super::IntegratorError;
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum RangeSplitError<C: ComplexField> {
+    #[error("segment too small: minimum {minimum_segment_width:?} around {center:?}")]
+    SegmentTooSmall {
+        minimum_segment_width: C::RealField,
+        center: C,
+    },
+}
+
 /// Policy for handling non-finite integrand evaluations.
 ///
 /// The low-level segment integrator reports non-finite values as
@@ -78,7 +87,7 @@ impl SingularityHandling {
         range: Range<I>,
         singularity: I,
         minimum_segment_width: F,
-    ) -> Result<[Range<I>; 2], IntegratorError<I>>
+    ) -> Result<[Range<I>; 2], RangeSplitError<I>>
     where
         I: ComplexField<RealField = F> + Copy,
         F: Float + FromPrimitive,
@@ -86,7 +95,10 @@ impl SingularityHandling {
         let width = (range.end - range.start).modulus();
 
         if width <= minimum_segment_width {
-            return Err(IntegratorError::PossibleSingularity { singularity });
+            return Err(RangeSplitError::SegmentTooSmall {
+                minimum_segment_width,
+                center: singularity,
+            });
         }
 
         let two = I::from_real(F::one() + F::one());
@@ -152,7 +164,7 @@ mod test {
 
         assert!(matches!(
             result,
-            Err(IntegratorError::PossibleSingularity { .. })
+            Err(RangeSplitError::SegmentTooSmall { .. })
         ));
     }
 }

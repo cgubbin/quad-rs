@@ -1,6 +1,7 @@
 use crate::{
     ContourPiece, IntegrationOutput, SegmentHeap,
-    core::{IntegratorError, QuadratureSamples, Segment},
+    core::{QuadratureSamples, Segment},
+    storage::SegmentHeapError,
 };
 
 use num_traits::Float;
@@ -71,7 +72,7 @@ where
     pub fn push_segments(
         &mut self,
         segments: Vec<Segment<P, O, F>>,
-    ) -> Result<(), IntegratorError<P::Input>> {
+    ) -> Result<(), SegmentHeapError> {
         for each in segments {
             self.push(each)?;
         }
@@ -84,7 +85,7 @@ where
     ///
     /// Returns [`IntegratorError::NonFiniteErrorEstimate`] if the segment error
     /// is `NaN`.
-    pub fn push(&mut self, segment: Segment<P, O, F>) -> Result<(), IntegratorError<P::Input>> {
+    pub fn push(&mut self, segment: Segment<P, O, F>) -> Result<(), SegmentHeapError> {
         self.segments.push(segment)
     }
 

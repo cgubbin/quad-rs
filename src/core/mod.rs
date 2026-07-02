@@ -51,7 +51,7 @@ pub use segment::{QuadratureSample, QuadratureSamples};
 
 pub use error::IntegratorError;
 
-use crate::{ContourPiece, ErrorNorm, Integrable, IntegrationOutput};
+use crate::{ContourPiece, ErrorNorm, FallibleIntegrable, IntegrationOutput};
 
 pub(crate) struct GaussKronrodConfig<F> {
     order: usize,
@@ -147,12 +147,14 @@ impl<F: FromPrimitive> Default for GaussKronrod<F> {
 fn checked_integrand<Y, S>(
     integrand: &Y,
     input: &Y::Input,
-) -> Result<Y::Output, IntegratorError<Y::Input>>
+) -> Result<Y::Output, IntegratorError<Y::Input, Y::Error>>
 where
-    Y: Integrable,
+    Y: FallibleIntegrable,
     Y::Output: IntegrationOutput<S, Float = Y::Float>,
 {
-    let value = integrand.integrand(input);
+    let value = integrand
+        .fallible_integrand(input)
+        .map_err(IntegratorError::User)?;
 
     if !value.is_finite() {
         return Err(IntegratorError::NonFiniteIntegrand { point: *input });
@@ -244,11 +246,11 @@ impl<F> GaussKronrod<F> {
         piece: &P,
         key: PathKey,
         store_segment_data: bool,
-    ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input>>
+    ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
-        Y: Integrable<Float = F>,
-        <Y as Integrable>::Output: IntegrationOutput<Y::Input, Float = F>,
+        Y: FallibleIntegrable<Float = F>,
+        <Y as FallibleIntegrable>::Output: IntegrationOutput<Y::Input, Float = F>,
         P: ContourPiece<Input = Y::Input, Float = F>,
     {
         match self.singularity_handling {
@@ -284,11 +286,11 @@ impl<F> GaussKronrod<F> {
         store_segment_data: bool,
         depth: usize,
         max_depth: usize,
-    ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input>>
+    ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
-        Y: Integrable<Float = F>,
-        <Y as Integrable>::Output: IntegrationOutput<Y::Input, Float = F>,
+        Y: FallibleIntegrable<Float = F>,
+        <Y as FallibleIntegrable>::Output: IntegrationOutput<Y::Input, Float = F>,
         P: ContourPiece<Input = Y::Input, Float = F>,
     {
         match self.integrate_piece(integrand, piece, key.clone(), store_segment_data) {
@@ -392,11 +394,11 @@ impl<F> GaussKronrod<F> {
         piece: &P,
         path_key: PathKey,
         store_segment_samples: bool,
-    ) -> Result<Segment<P, Y::Output, F>, IntegratorError<Y::Input>>
+    ) -> Result<Segment<P, Y::Output, F>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
-        Y: Integrable<Float = F>,
-        <Y as Integrable>::Output: IntegrationOutput<Y::Input, Float = F>,
+        Y: FallibleIntegrable<Float = F>,
+        <Y as FallibleIntegrable>::Output: IntegrationOutput<Y::Input, Float = F>,
         P: ContourPiece<Input = Y::Input, Float = F>,
     {
         if piece.is_degenerate() {
@@ -571,11 +573,11 @@ impl<F> GaussKronrod<F> {
         integrand: &Y,
         segment: Segment<P, Y::Output, F>,
         store_segment_samples: bool,
-    ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input>>
+    ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
-        Y: Integrable<Float = F>,
-        <Y as Integrable>::Output: IntegrationOutput<Y::Input, Float = F>,
+        Y: FallibleIntegrable<Float = F>,
+        <Y as FallibleIntegrable>::Output: IntegrationOutput<Y::Input, Float = F>,
         P: ContourPiece<Input = Y::Input, Float = F>,
     {
         let [first_piece, second_piece] = segment.piece.split();
@@ -709,31 +711,33 @@ mod integrate_piece_tests {
 
     struct RealFn<F>(F);
 
-    impl<G> Integrable for RealFn<G>
+    impl<G> FallibleIntegrable for RealFn<G>
     where
         G: Fn(&f64) -> f64,
     {
         type Float = f64;
         type Input = f64;
         type Output = f64;
+        type Error = std::convert::Infallible;
 
-        fn integrand(&self, x: &f64) -> f64 {
-            self.0(x)
+        fn fallible_integrand(&self, x: &f64) -> Result<f64, Self::Error> {
+            Ok(self.0(x))
         }
     }
 
     struct ComplexFn<F>(F);
 
-    impl<G> Integrable for ComplexFn<G>
+    impl<G> FallibleIntegrable for ComplexFn<G>
     where
         G: Fn(&Complex<f64>) -> Complex<f64>,
     {
         type Float = f64;
         type Input = Complex<f64>;
         type Output = Complex<f64>;
+        type Error = std::convert::Infallible;
 
-        fn integrand(&self, z: &Complex<f64>) -> Complex<f64> {
-            self.0(z)
+        fn fallible_integrand(&self, z: &Complex<f64>) -> Result<Complex<f64>, Self::Error> {
+            Ok(self.0(z))
         }
     }
 
