@@ -156,7 +156,7 @@ where
         !self.segments.is_empty()
     }
 
-    fn progress(&self) -> Progress<Self::Float> {
+    fn progress(&self) -> Option<Progress<Self::Float>> {
         let Some(integral) = self.integral() else {
             unreachable!("IntegrationState is always initialised if segments is empty");
         };
@@ -167,7 +167,7 @@ where
         let scale = Float::max(measure, F::one());
         let relative_error = absolute_error / scale;
 
-        Progress::Report {
+        Some(Progress::Report {
             measure,
             diagnostics: ProgressDiagnostics {
                 absolute_error: Some(absolute_error),
@@ -175,6 +175,6 @@ where
                 gradient_norm: None,
                 step_size: None,
             },
-        }
+        })
     }
 }
