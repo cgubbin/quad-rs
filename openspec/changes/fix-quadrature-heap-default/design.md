@@ -25,3 +25,7 @@ Default no longer imposes derive's unrelated P/O defaults; only actual supported
 Focused maintenance PR/CI, patch release, registry verification, then Green lock update and complete requalification.
 
 The private IntegrationState aggregate also derives Default through its heap. Give it an explicit Default through its existing new constructor and supported Float/IntegrationOutput bounds; retaining the derive would propagate the same unconstrained bound error. No counters or algorithms change.
+
+## Inherited maintenance CI blockers
+
+The unmodified maintenance base already fails the current stable Clippy parity-style lint and its obsolete tarpaulin action cannot locate a current release binary. Preserve all checks: replace n%2==0 with the exactly equivalent n.is_multiple_of(2) now supported by the declared1.87 minimum, and use the maintained binary installer plus the same cargo tarpaulin --ignore-tests --out Xml command. No quadrature arithmetic or coverage test selection changes. Preserve baseline failed run47630512437 and failed patch run47630630760.

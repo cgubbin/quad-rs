@@ -444,7 +444,7 @@ impl<F> GaussKronrod<F> {
         let mut result_kronrod = f_center.mul_scalar(&center_physical_weight);
         let mut result_abs = f_center.modulus() * center_abs_weight;
 
-        let mut result_gauss = if self.n % 2 == 0 {
+        let mut result_gauss = if self.n.is_multiple_of(2) {
             let gauss_weight = self.wg[self.n / 2 - 1];
             let physical_weight = jac_center * Y::Input::from_real(gauss_weight * half_f);
             Some(f_center.mul_scalar(&physical_weight))
