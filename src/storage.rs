@@ -77,7 +77,7 @@ pub(crate) enum SegmentHeapError {
 ///
 /// Segments are not stored in geometric or input-domain order. The internal
 /// ordering is purely determined by adaptive refinement priority.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Debug)]
 pub struct SegmentHeap<P, O, F>
 where
     F: PartialEq + PartialOrd,
@@ -85,6 +85,16 @@ where
 {
     inner: BinaryHeap<HeapEntry<P, O, F>>,
     next_order: usize,
+}
+
+impl<P, O, F> Default for SegmentHeap<P, O, F>
+where
+    F: Float,
+    P: ContourPiece<Float = F>,
+{
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<P, O, F> SegmentHeap<P, O, F>
@@ -299,6 +309,44 @@ mod tests {
             samples: None,
             key: crate::core::PathKey::new(0),
         }
+    }
+
+    #[test]
+    fn default_supports_non_default_contours_and_preserves_order() {
+        // LineSegment intentionally has no Default implementation.
+        let mut default = SegmentHeap::<LineSegment<f64>, f64, f64>::default();
+        let mut explicit = SegmentHeap::<LineSegment<f64>, f64, f64>::new();
+        assert!(default.is_empty());
+        assert_eq!(default.error(), explicit.error());
+        assert_eq!(default.result(), explicit.result());
+        for (error, result) in [(1.0, 10.0), (2.0, 20.0), (2.0, 30.0)] {
+            default.push(segment(error, result)).unwrap();
+            explicit.push(segment(error, result)).unwrap();
+            assert_eq!(default.error(), explicit.error());
+            assert_eq!(default.result(), explicit.result());
+        }
+        for expected in [20.0, 30.0, 10.0] {
+            let a = default.pop_worst().unwrap();
+            let b = explicit.pop_worst().unwrap();
+            assert_eq!(a.result, expected);
+            assert_eq!((a.error, a.result), (b.error, b.result));
+        }
+        assert!(default.pop_worst().is_none());
+    }
+
+    #[test]
+    fn default_does_not_require_output_default() {
+        struct Output(f64);
+        let mut heap = SegmentHeap::<LineSegment<f64>, Output, f64>::default();
+        heap.push(Segment {
+            piece: LineSegment::from(0.0..1.0),
+            result: Output(2.0),
+            error: 0.1,
+            samples: None,
+            key: crate::core::PathKey::new(0),
+        })
+        .unwrap();
+        assert_eq!(heap.pop_worst().unwrap().result.0, 2.0);
     }
 
     #[test]

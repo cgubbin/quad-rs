@@ -1,0 +1,38 @@
+name: quadrature maintenance conformance
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.87.0", "stable"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ matrix.rust }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: cargo test --locked --all-targets --all-features
+      - run: cargo package --locked --all-features
+      - name: Test the registry-only extracted crate
+        run: |
+          archive="$PWD/target/package/quad-rs-0.4.1.crate"
+          probe=$(mktemp -d)
+          tar -xzf "$archive" -C "$probe"
+          cd "$probe/quad-rs-0.4.1"
+          export CARGO_TARGET_DIR="$probe/target"
+          cargo metadata --locked --format-version 1 > "$probe/metadata.json"
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); root=d["resolve"]["root"]; assert all(p["id"]==root or str(p.get("source", "")).startswith("registry+") for p in d["packages"])' "$probe/metadata.json"
+          cargo test --locked --all-targets --all-features
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quad-maintenance-${{ matrix.rust }}-evidence
+          path: |
+            Cargo.lock
+            target/package/*.crate
