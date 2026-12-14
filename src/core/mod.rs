@@ -455,8 +455,6 @@ impl<F> GaussKronrod<F> {
         let mut fv1 = Vec::with_capacity(self.n - 1);
         let mut fv2 = Vec::with_capacity(self.n - 1);
 
-        let mut points_left = Vec::with_capacity(self.n - 1);
-        let mut points_right = Vec::with_capacity(self.n - 1);
         let mut weights_left = Vec::with_capacity(self.n - 1);
         let mut weights_right = Vec::with_capacity(self.n - 1);
 
@@ -521,8 +519,6 @@ impl<F> GaussKronrod<F> {
 
             fv1.push(f_left);
             fv2.push(f_right);
-            points_left.push(point_left);
-            points_right.push(point_right);
             weights_left.push(weight_left);
             weights_right.push(weight_right);
         }

@@ -197,11 +197,7 @@ where
     ///
     /// Returns `None` if any segment does not contain samples.
     pub(crate) fn samples(&self) -> Option<crate::core::QuadratureSamples<P::Input, O>> {
-        let mut segments = self.iter().collect::<Vec<_>>();
-
-        segments.sort_by(|a, b| a.key.cmp(&b.key));
-
-        let total_len = segments
+        let total_len = self
             .iter()
             .map(|segment| {
                 segment
@@ -210,6 +206,10 @@ where
                     .map(|samples| samples.samples.len())
             })
             .sum::<Option<usize>>()?;
+
+        let mut segments = self.iter().collect::<Vec<_>>();
+
+        segments.sort_by(|a, b| a.key.cmp(&b.key));
 
         let mut samples = Vec::with_capacity(total_len);
 
@@ -435,6 +435,12 @@ mod tests {
             .collect::<Vec<_>>();
 
         assert_eq!(values, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn empty_heap_keeps_an_empty_sample_collection() {
+        let heap = SegmentHeap::<LineSegment<f64>, f64, f64>::new();
+        assert!(heap.samples().unwrap().samples.is_empty());
     }
 
     #[test]
