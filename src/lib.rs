@@ -175,7 +175,7 @@ pub use integrable::{ComplexScalar, FallibleIntegrable, Integrable, IntegrableFl
 pub use output::{ErrorNorm, IntegrationOutput};
 pub use rules::{
     GaussKronrodRule, NodeId, NodeNesting, PeriodicPhase, PeriodicTrapezoidRule, QuadratureLevel,
-    QuadratureNode, RuleError,
+    QuadratureNode, RuleError, SimpsonRule,
 };
 
 use integrable::Infallible;

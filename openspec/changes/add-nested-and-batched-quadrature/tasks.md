@@ -1,0 +1,5 @@
+- [ ] Review mathematical and public API contracts.
+- [ ] Implement the bounded first slice.
+- [ ] Complete independent numerical and negative controls.
+- [ ] Measure evaluation, runtime, allocation and memory costs separately.
+- [ ] Complete exact-head CI and consumer compatibility review.
