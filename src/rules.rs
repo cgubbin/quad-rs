@@ -78,6 +78,9 @@ impl<I, F> QuadratureLevel<I, F> {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum RuleError {
+    /// Invalid nested-rule interval count or unresolved parameter spacing.
+    #[error("invalid nested-rule interval count or parameter resolution")]
+    InvalidNestedRule,
     /// Invalid periodic node count, phase, or unresolved parameter spacing.
     #[error("invalid periodic node count, phase, or parameter resolution")]
     InvalidPeriodicRule,
@@ -316,3 +319,10 @@ where
 
 mod periodic;
 pub use periodic::{PeriodicPhase, PeriodicTrapezoidRule};
+mod nested;
+pub use nested::SimpsonRule;
+mod evaluate;
+pub use evaluate::{
+    BatchEvaluationError, EvaluationCache, EvaluationFailure, EvaluationLimits, EvaluationReport,
+    EvaluationStop, EvaluationTolerance, RefinementRule, evaluate_levels,
+};
