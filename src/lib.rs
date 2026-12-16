@@ -163,7 +163,11 @@ mod contour;
 mod core;
 mod integrable;
 mod output;
+mod periodic;
 mod rules;
+pub use periodic::{
+    ComplexIntegrationContour, PeriodicContour, PeriodicDiagnostics, PeriodicOptions,
+};
 mod solve;
 mod state;
 mod storage;
@@ -174,10 +178,10 @@ pub use core::IntegratorError;
 pub use integrable::{ComplexScalar, FallibleIntegrable, Integrable, IntegrableFloat};
 pub use output::{ErrorNorm, IntegrationOutput};
 pub use rules::{
-    BatchEvaluationError, EvaluationCache, EvaluationFailure, EvaluationLimits, EvaluationReport,
-    EvaluationStop, EvaluationTolerance, GaussKronrodRule, NodeId, NodeNesting, PeriodicPhase,
-    PeriodicTrapezoidRule, QuadratureLevel, QuadratureNode, RefinementRule, RuleError, SimpsonRule,
-    evaluate_levels,
+    BatchEvaluationError, Circle, Ellipse, EvaluationCache, EvaluationFailure, EvaluationLimits,
+    EvaluationReport, EvaluationStop, EvaluationTolerance, GaussKronrodRule, GeometricRate, NodeId,
+    NodeNesting, PeriodicLevelEvidence, PeriodicPhase, PeriodicTrapezoidRule, QuadratureLevel,
+    QuadratureNode, RefinementRule, RuleError, SimpsonRule, evaluate_levels, fit_periodic_rate,
 };
 
 use integrable::Infallible;
@@ -197,6 +201,8 @@ use trellis_runner::{
 
 pub struct IntegrationResult<I, O, F> {
     pub integral: O,
+    /// Present only for explicitly selected periodic integration.
+    pub periodic: Option<PeriodicDiagnostics<F>>,
     pub error: F,
     pub evaluations: usize,
     pub refinements: usize,
@@ -213,6 +219,7 @@ impl<I, O, F> IntegrationResult<I, O, F> {
     ) -> Self {
         Self {
             integral: result.integral,
+            periodic: None,
             error: result.error,
             evaluations: result.evaluations,
             refinements: result.refinements,
@@ -225,7 +232,7 @@ impl<I, O, F> IntegrationResult<I, O, F> {
 
 pub fn integrate_complex<F, P>(
     problem: P,
-    contour: Contour<F>,
+    contour: impl Into<ComplexIntegrationContour<F>>,
     config: IntegratorConfig<F>,
 ) -> Result<
     IntegrationResult<P::Input, P::Output, F>,
@@ -236,6 +243,12 @@ where
     P: Integrable<Float = F, Input = <F as ComplexScalar>::Complex>,
     <P as Integrable>::Output: IntegrationOutput<P::Input, Float = F>,
 {
+    let contour = match contour.into() {
+        ComplexIntegrationContour::Piecewise(c) => c,
+        ComplexIntegrationContour::Periodic { map, options } => {
+            return periodic::integrate(Infallible(problem), map, options, config);
+        }
+    };
     let contour = config.deform_contour(contour);
 
     let integrator = Integrator::complex_contour(contour, &config);
@@ -305,7 +318,7 @@ where
 
 pub fn integrate_complex_fallible<F, P>(
     problem: P,
-    contour: Contour<F>,
+    contour: impl Into<ComplexIntegrationContour<F>>,
     config: IntegratorConfig<F>,
 ) -> Result<IntegrationResult<P::Input, P::Output, F>, IntegratorError<P::Input, P::Error>>
 where
@@ -313,6 +326,12 @@ where
     P: FallibleIntegrable<Float = F, Input = <F as ComplexScalar>::Complex>,
     <P as FallibleIntegrable>::Output: IntegrationOutput<P::Input, Float = F>,
 {
+    let contour = match contour.into() {
+        ComplexIntegrationContour::Piecewise(c) => c,
+        ComplexIntegrationContour::Periodic { map, options } => {
+            return periodic::integrate(problem, map, options, config);
+        }
+    };
     let contour = config.deform_contour(contour);
 
     let integrator = Integrator::complex_contour(contour, &config);

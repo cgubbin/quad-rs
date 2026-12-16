@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0
+
+- Complete periodic integration through `integrate_complex` and its fallible counterpart using an explicit `PeriodicContour`.
+- Add reusable Circle/Ellipse maps, initial/maximum counts and independent periodic indicator-window controls.
+- Return successive-level history and optional empirical exponential-rate evidence, with explicit roundoff/invalid-history rejection.
+- Preserve existing piecewise-contour Gauss–Kronrod execution. Reject unsupported periodic sample-storage/deformation combinations explicitly.
+- `IntegrationResult` gains optional periodic diagnostics; `EvaluationReport` gains level history; `IntegratorError` gains periodic variants. Downstream exhaustive matches and direct struct literals need updating.
+
 ## 0.6.0
 
 - Expose prepared default 10/21 Gauss–Kronrod nodes and physical weights, with a minimal continuous map interface.

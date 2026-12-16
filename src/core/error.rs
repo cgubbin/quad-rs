@@ -4,6 +4,12 @@ use crate::storage::SegmentHeapError;
 #[derive(thiserror::Error, Debug, PartialEq)]
 /// Error type for integrator
 pub enum IntegratorError<T, E> {
+    #[error("unsupported periodic option: sample storage or contour deformation")]
+    UnsupportedPeriodicOption,
+    #[error("invalid periodic rule: {0}")]
+    PeriodicRule(crate::RuleError),
+    #[error("periodic evaluation failed")]
+    PeriodicEvaluation(crate::BatchEvaluationError<E>),
     #[error("exceeded the maximum number of function evaluations before convergence")]
     ExceededMaxFunctionEvaluations,
     #[error(
