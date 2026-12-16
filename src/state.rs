@@ -13,7 +13,7 @@ use trellis_runner::{Progress, ProgressDiagnostics, TrellisFloat, UserState};
 /// quadrature algorithm. It intentionally does not store the current integral
 /// estimate directly: the integral and error are derived from the active
 /// segments, which remain the single source of truth.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct IntegrationState<P, O, F>
 where
     F: PartialOrd + PartialEq,
@@ -31,6 +31,22 @@ where
 
     /// Output reduction used by both local estimates and global tolerance scaling.
     error_norm: ErrorNorm,
+}
+
+impl<P, O, F> Default for IntegrationState<P, O, F>
+where
+    F: Float,
+    P: ContourPiece<Float = F>,
+{
+    fn default() -> Self {
+        Self {
+            segments: SegmentHeap::default(),
+            scratch: PanelScratch::default(),
+            evaluations: 0,
+            refinements: 0,
+            error_norm: ErrorNorm::default(),
+        }
+    }
 }
 
 pub(crate) struct IntegrationSummary<I, O, F> {

@@ -77,7 +77,7 @@ pub(crate) enum SegmentHeapError {
 ///
 /// Segments are not stored in geometric or input-domain order. The internal
 /// ordering is purely determined by adaptive refinement priority.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Debug)]
 pub struct SegmentHeap<P, O, F>
 where
     F: PartialEq + PartialOrd,
@@ -85,6 +85,16 @@ where
 {
     inner: BinaryHeap<HeapEntry<P, O, F>>,
     next_order: usize,
+}
+
+impl<P, O, F> Default for SegmentHeap<P, O, F>
+where
+    F: Float,
+    P: ContourPiece<Float = F>,
+{
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<P, O, F> SegmentHeap<P, O, F>
