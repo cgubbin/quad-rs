@@ -107,8 +107,8 @@ mod contour_indent_tests {
     use super::*;
     use num_complex::Complex;
 
+    use crate::ContourMap;
     use crate::Infallible;
-    use crate::contour::ContourPiece;
 
     const TOL: f64 = 1e-12;
 
