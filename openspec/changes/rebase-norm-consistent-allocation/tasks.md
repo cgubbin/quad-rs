@@ -1,0 +1,5 @@
+- [x] Implement the bounded change.
+- [x] Add relevant numerical and failure regressions.
+- [x] Qualify locally with all and no default features, formatting and strict lint.
+- [ ] Pass remote qualification on the exact PR head.
+- [ ] Complete downstream compatibility and coordinated release review.

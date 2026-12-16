@@ -87,6 +87,38 @@ impl<F> GaussKronrodConfig<F> {
     }
 }
 
+// Reuse buffers within one integration; nested integrations own separate storage.
+#[derive(Clone, Debug)]
+pub(crate) struct PanelScratch<O> {
+    values_left: Vec<O>,
+    values_right: Vec<O>,
+}
+impl<O> Default for PanelScratch<O> {
+    fn default() -> Self {
+        Self {
+            values_left: Vec::new(),
+            values_right: Vec::new(),
+        }
+    }
+}
+impl<O> PanelScratch<O> {
+    fn clear(&mut self) {
+        self.values_left.clear();
+        self.values_right.clear();
+    }
+    fn prepare(&mut self, n: usize) {
+        self.clear();
+        self.values_left.reserve(n);
+        self.values_right.reserve(n);
+    }
+}
+struct ScratchUse<'a, O>(&'a mut PanelScratch<O>);
+impl<O> Drop for ScratchUse<'_, O> {
+    fn drop(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// A Gauss-Kronrod Integrator
 #[derive(Debug)]
 pub struct GaussKronrod<F> {
@@ -246,6 +278,7 @@ impl<F> GaussKronrod<F> {
         piece: &P,
         key: PathKey,
         store_segment_data: bool,
+        scratch: &mut PanelScratch<Y::Output>,
     ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
@@ -255,7 +288,7 @@ impl<F> GaussKronrod<F> {
     {
         match self.singularity_handling {
             SingularityHandling::Error => self
-                .integrate_piece(integrand, piece, key, store_segment_data)
+                .integrate_piece(integrand, piece, key, store_segment_data, scratch)
                 .map(|segment| vec![segment]),
 
             SingularityHandling::RecursiveSplit { max_depth } => self
@@ -266,6 +299,7 @@ impl<F> GaussKronrod<F> {
                     store_segment_data,
                     0,
                     max_depth,
+                    scratch,
                 ),
         }
     }
@@ -278,6 +312,8 @@ impl<F> GaussKronrod<F> {
     ///
     /// This method should remain private; callers should use
     /// [`GaussKronrod::integrate_piece_with_policy`] instead.
+    // Keep the established recursion controls explicit while auditing scratch reuse.
+    #[allow(clippy::too_many_arguments)]
     fn integrate_piece_with_singularity_splitting_inner<Y, P>(
         &self,
         integrand: &Y,
@@ -286,6 +322,7 @@ impl<F> GaussKronrod<F> {
         store_segment_data: bool,
         depth: usize,
         max_depth: usize,
+        scratch: &mut PanelScratch<Y::Output>,
     ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
@@ -293,7 +330,7 @@ impl<F> GaussKronrod<F> {
         <Y as FallibleIntegrable>::Output: IntegrationOutput<Y::Input, Float = F>,
         P: ContourPiece<Input = Y::Input, Float = F>,
     {
-        match self.integrate_piece(integrand, piece, key.clone(), store_segment_data) {
+        match self.integrate_piece(integrand, piece, key.clone(), store_segment_data, scratch) {
             Ok(segment) => Ok(vec![segment]),
 
             Err(IntegratorError::NonFiniteIntegrand { point }) => {
@@ -314,6 +351,7 @@ impl<F> GaussKronrod<F> {
                     store_segment_data,
                     depth + 1,
                     max_depth,
+                    scratch,
                 )?;
 
                 let second = self.integrate_piece_with_singularity_splitting_inner(
@@ -323,6 +361,7 @@ impl<F> GaussKronrod<F> {
                     store_segment_data,
                     depth + 1,
                     max_depth,
+                    scratch,
                 )?;
 
                 first.extend(second);
@@ -394,6 +433,7 @@ impl<F> GaussKronrod<F> {
         piece: &P,
         path_key: PathKey,
         store_segment_samples: bool,
+        scratch: &mut PanelScratch<Y::Output>,
     ) -> Result<Segment<P, Y::Output, F>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
@@ -442,9 +482,9 @@ impl<F> GaussKronrod<F> {
         };
 
         let mut result_kronrod = f_center.mul_scalar(&center_physical_weight);
-        let mut result_abs = f_center.modulus() * center_abs_weight;
+        let mut result_abs = f_center.reduce_error(self.error_norm) * center_abs_weight;
 
-        let mut result_gauss = if self.n % 2 == 0 {
+        let mut result_gauss = if self.n.is_multiple_of(2) {
             let gauss_weight = self.wg[self.n / 2 - 1];
             let physical_weight = jac_center * Y::Input::from_real(gauss_weight * half_f);
             Some(f_center.mul_scalar(&physical_weight))
@@ -452,11 +492,11 @@ impl<F> GaussKronrod<F> {
             None
         };
 
-        let mut fv1 = Vec::with_capacity(self.n - 1);
-        let mut fv2 = Vec::with_capacity(self.n - 1);
-
-        let mut weights_left = Vec::with_capacity(self.n - 1);
-        let mut weights_right = Vec::with_capacity(self.n - 1);
+        scratch.prepare(self.n - 1);
+        let scratch_use = ScratchUse(scratch);
+        let scratch = &mut *scratch_use.0;
+        let fv1 = &mut scratch.values_left;
+        let fv2 = &mut scratch.values_right;
 
         for j in 0..self.n - 1 {
             let t_left = (F::one() - self.xgk[j]) * half_f;
@@ -476,13 +516,12 @@ impl<F> GaussKronrod<F> {
             let weight_left = jac_left * Y::Input::from_real(wk * half_f);
             let weight_right = jac_right * Y::Input::from_real(wk * half_f);
 
-            result_kronrod = result_kronrod
-                .add(&f_left.mul_scalar(&weight_left))
-                .add(&f_right.mul_scalar(&weight_right));
+            result_kronrod.accumulate_scaled(&f_left, &weight_left);
+            result_kronrod.accumulate_scaled(&f_right, &weight_right);
 
             result_abs = result_abs
-                + f_left.modulus() * jac_left.modulus() * wk * half_f
-                + f_right.modulus() * jac_right.modulus() * wk * half_f;
+                + f_left.reduce_error(self.error_norm) * jac_left.modulus() * wk * half_f
+                + f_right.reduce_error(self.error_norm) * jac_right.modulus() * wk * half_f;
 
             if j % 2 == 1 {
                 let gauss_idx = j / 2;
@@ -491,12 +530,14 @@ impl<F> GaussKronrod<F> {
                 let gauss_weight_left = jac_left * Y::Input::from_real(wg * half_f);
                 let gauss_weight_right = jac_right * Y::Input::from_real(wg * half_f);
 
-                let contribution = f_left
-                    .mul_scalar(&gauss_weight_left)
-                    .add(&f_right.mul_scalar(&gauss_weight_right));
+                let mut contribution = f_left.mul_scalar(&gauss_weight_left);
+                contribution.accumulate_scaled(&f_right, &gauss_weight_right);
 
                 result_gauss = Some(match result_gauss {
-                    Some(current) => current.add(&contribution),
+                    Some(mut current) => {
+                        IntegrationOutput::<Y::Input>::accumulate(&mut current, &contribution);
+                        current
+                    }
                     None => contribution,
                 });
             }
@@ -517,20 +558,23 @@ impl<F> GaussKronrod<F> {
                 });
             }
 
-            fv1.push(f_left);
-            fv2.push(f_right);
-            weights_left.push(weight_left);
-            weights_right.push(weight_right);
+            fv1.push(f_left.mul_scalar(&jac_left));
+            fv2.push(f_right.mul_scalar(&jac_right));
         }
 
+        // On t in [0, 1], K is the mean of g(t) = f(z(t)) z'(t).
         let mean = result_kronrod.clone();
 
-        let mut result_asc = f_center.sub(&mean).modulus() * center_abs_weight;
+        let mut result_asc = f_center
+            .mul_scalar(&jac_center)
+            .difference_error(&mean, self.error_norm)
+            * self.wgk[self.n - 1]
+            * half_f;
 
         for j in 0..self.n - 1 {
             result_asc = result_asc
-                + fv1[j].sub(&mean).modulus() * weights_left[j].modulus()
-                + fv2[j].sub(&mean).modulus() * weights_right[j].modulus();
+                + fv1[j].difference_error(&mean, self.error_norm) * self.wgk[j] * half_f
+                + fv2[j].difference_error(&mean, self.error_norm) * self.wgk[j] * half_f;
         }
 
         let raw_error_output = result_gauss.map_or_else(
@@ -569,6 +613,7 @@ impl<F> GaussKronrod<F> {
         integrand: &Y,
         segment: Segment<P, Y::Output, F>,
         store_segment_samples: bool,
+        scratch: &mut PanelScratch<Y::Output>,
     ) -> Result<Vec<Segment<P, Y::Output, F>>, IntegratorError<Y::Input, Y::Error>>
     where
         F: Float + FromPrimitive,
@@ -589,13 +634,32 @@ impl<F> GaussKronrod<F> {
             &first_piece,
             segment.key.left_child(),
             store_segment_samples,
+            scratch,
         )?;
         let second = self.integrate_piece_with_policy(
             integrand,
             &second_piece,
             segment.key.right_child(),
             store_segment_samples,
+            scratch,
         )?;
+
+        // Reject catastrophic loss of parent response without guessing missing mass.
+        // Sum child magnitudes, not the magnitude of their sum, so resolved
+        // cancellation between children does not trigger this condition.
+        let parent_scale = segment.result.reduce_error(self.error_norm);
+        let child_scale = first
+            .iter()
+            .chain(second.iter())
+            .fold(F::zero(), |total, child| {
+                total + child.result.reduce_error(self.error_norm) + child.error
+            });
+        let rounding_scale = F::from_f64(50.0).unwrap() * F::epsilon() * parent_scale;
+        if parent_scale > F::zero() && child_scale <= rounding_scale {
+            return Err(IntegratorError::UnresolvedRefinement {
+                point: segment.piece.point(F::from_f64(0.5).unwrap()),
+            });
+        }
 
         Ok(first.into_iter().chain(second).collect())
     }
@@ -638,8 +702,8 @@ impl<F> GaussKronrod<F> {
     ///
     /// - `raw_error`: The absolute difference between the Gauss and Kronrod
     ///   approximations.
-    /// - `result_abs`: Approximation to the integral of `|f|`.
-    /// - `result_asc`: Approximation to the integral of `|f - mean(f)|`.
+    /// - `result_abs`: Approximation to the integral of the reduced magnitude of g.
+    /// - `result_asc`: Approximation to the reduced variation of g about its mean.
     ///
     /// # Returns
     ///
@@ -744,7 +808,13 @@ mod integrate_piece_tests {
 
         let piece: LineSegment<f64> = (2.0..5.0).into();
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         assert_close(segment.result, 9.0);
@@ -759,7 +829,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (-1.0..3.0).into();
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         // ∫[-1, 3] (2x + 1) dx = [x² + x] = 12
@@ -774,7 +850,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (0.0..2.0).into();
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         assert_close(segment.result, 8.0 / 3.0);
@@ -786,7 +868,13 @@ mod integrate_piece_tests {
         let f = RealFn(|x: &f64| *x);
         let piece: LineSegment<f64> = (1.0..1.0).into();
 
-        let result = gk.integrate_piece(&f, &piece, PathKey::new(0), false);
+        let result = gk.integrate_piece(
+            &f,
+            &piece,
+            PathKey::new(0),
+            false,
+            &mut PanelScratch::default(),
+        );
 
         assert!(matches!(result, Err(IntegratorError::EmptySegment)));
     }
@@ -798,7 +886,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), true)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                true,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         let samples = segment.samples.expect("expected segment samples");
@@ -815,7 +909,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         assert!(segment.samples.is_none());
@@ -827,7 +927,13 @@ mod integrate_piece_tests {
         let f = RealFn(|_: &f64| f64::NAN);
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
-        let result = gk.integrate_piece(&f, &piece, PathKey::new(0), false);
+        let result = gk.integrate_piece(
+            &f,
+            &piece,
+            PathKey::new(0),
+            false,
+            &mut PanelScratch::default(),
+        );
 
         assert!(result.is_err());
     }
@@ -842,7 +948,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<Complex<f64>> = (start..end).into();
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         // ∫ 2 dz from 0 to 1+i = 2(1+i)
@@ -859,7 +971,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<Complex<f64>> = (start..end).into();
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         // ∫ z dz = z² / 2 from 0 to 1+i = (1+i)² / 2 = i
@@ -873,10 +991,18 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (0.0..4.0).into();
 
         let original = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
-        let segments = gk.refine_segment(&f, original, false).unwrap();
+        let segments = gk
+            .refine_segment(&f, original, false, &mut PanelScratch::default())
+            .unwrap();
 
         assert_eq!(segments.len(), 2);
 
@@ -897,10 +1023,18 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (-1.0..3.0).into();
 
         let original = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
-        let segments = gk.refine_segment(&f, original.clone(), false).unwrap();
+        let segments = gk
+            .refine_segment(&f, original.clone(), false, &mut PanelScratch::default())
+            .unwrap();
 
         assert_close(
             segments.iter().map(|each| each.result).sum(),
@@ -915,10 +1049,18 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (-2.0..5.0).into();
 
         let original = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
-        let segments = gk.refine_segment(&f, original, false).unwrap();
+        let segments = gk
+            .refine_segment(&f, original, false, &mut PanelScratch::default())
+            .unwrap();
 
         assert_eq!(segments.len(), 2);
 
@@ -940,10 +1082,18 @@ mod integrate_piece_tests {
         let piece: LineSegment<Complex<f64>> = (start..end).into();
 
         let original = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
-        let segments = gk.refine_segment(&f, original.clone(), false).unwrap();
+        let segments = gk
+            .refine_segment(&f, original.clone(), false, &mut PanelScratch::default())
+            .unwrap();
 
         assert_eq!(segments.len(), 2);
 
@@ -971,7 +1121,13 @@ mod integrate_piece_tests {
         let f = RealFn(|_: &f64| f64::NAN);
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
-        let result = gk.integrate_piece_with_policy(&f, &piece, PathKey::new(0), false);
+        let result = gk.integrate_piece_with_policy(
+            &f,
+            &piece,
+            PathKey::new(0),
+            false,
+            &mut PanelScratch::default(),
+        );
 
         assert!(matches!(
             result,
@@ -994,7 +1150,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
         let segments = gk
-            .integrate_piece_with_policy(&f, &piece, PathKey::new(0), false)
+            .integrate_piece_with_policy(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         assert!(!segments.is_empty());
@@ -1024,7 +1186,13 @@ mod integrate_piece_tests {
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
         let segments = gk
-            .integrate_piece_with_policy(&f, &piece, PathKey::new(0), false)
+            .integrate_piece_with_policy(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         assert_eq!(segments.len(), 2);
@@ -1052,7 +1220,13 @@ mod integrate_piece_tests {
 
         let piece: LineSegment<f64> = (0.0..1.0).into();
 
-        let result = gk.integrate_piece_with_policy(&f, &piece, PathKey::new(0), false);
+        let result = gk.integrate_piece_with_policy(
+            &f,
+            &piece,
+            PathKey::new(0),
+            false,
+            &mut PanelScratch::default(),
+        );
 
         assert!(matches!(
             result,
@@ -1073,7 +1247,13 @@ mod integrate_piece_tests {
         );
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         // ∫ 1 dz = z_end - z_start = i - 1
@@ -1088,11 +1268,164 @@ mod integrate_piece_tests {
         let piece = CircularArc::new(Complex::new(0.0, 0.0), 1.0, 0.0, std::f64::consts::PI);
 
         let segment = gk
-            .integrate_piece(&f, &piece, PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &piece,
+                PathKey::new(0),
+                false,
+                &mut PanelScratch::default(),
+            )
             .unwrap();
 
         // z = e^{iθ}, dz = i e^{iθ} dθ, 1/z dz = i dθ.
         // Integral from 0 to π is iπ.
         assert_complex_close(segment.result, Complex::new(0.0, std::f64::consts::PI));
+    }
+}
+
+#[cfg(test)]
+mod scratch_cleanup_tests {
+    use super::*;
+    use std::{
+        cell::Cell,
+        panic::{AssertUnwindSafe, catch_unwind},
+    };
+    struct Probe {
+        calls: Cell<usize>,
+        fail_at: usize,
+        panic: bool,
+    }
+    impl FallibleIntegrable for Probe {
+        type Float = f64;
+        type Input = f64;
+        type Output = f64;
+        type Error = &'static str;
+        fn fallible_integrand(&self, x: &f64) -> Result<f64, Self::Error> {
+            let n = self.calls.get() + 1;
+            self.calls.set(n);
+            if n == self.fail_at {
+                if self.panic {
+                    panic!("synthetic callback panic");
+                }
+                return Err("synthetic callback failure");
+            }
+            Ok(x * x)
+        }
+    }
+    fn empty(s: &PanelScratch<f64>) {
+        assert!(s.values_left.is_empty() && s.values_right.is_empty());
+    }
+    #[test]
+    fn partial_panels_clear_on_error_and_panic_then_recover() {
+        let rule = GaussKronrod::<f64>::default();
+        let piece = crate::LineSegment::new(0., 1.);
+        for record in [false, true] {
+            for fail_at in [1, 2, 10, 21] {
+                for panic in [false, true] {
+                    let mut work = PanelScratch::default();
+                    let p = Probe {
+                        calls: Cell::new(0),
+                        fail_at,
+                        panic,
+                    };
+                    let outcome = catch_unwind(AssertUnwindSafe(|| {
+                        rule.integrate_piece(&p, &piece, PathKey::new(0), record, &mut work)
+                    }));
+                    if panic {
+                        assert!(outcome.is_err());
+                    } else {
+                        assert!(matches!(
+                            outcome.unwrap(),
+                            Err(IntegratorError::User("synthetic callback failure"))
+                        ));
+                    }
+                    empty(&work);
+                    let p = Probe {
+                        calls: Cell::new(0),
+                        fail_at: 0,
+                        panic: false,
+                    };
+                    let good = rule
+                        .integrate_piece(&p, &piece, PathKey::new(0), record, &mut work)
+                        .unwrap();
+                    assert!((good.result - 1. / 3.).abs() < 1e-14);
+                    assert_eq!(p.calls.get(), 21);
+                    empty(&work);
+                    assert_eq!(good.samples.is_some(), record);
+                }
+            }
+        }
+    }
+    struct IsolatedNonfinite;
+    impl FallibleIntegrable for IsolatedNonfinite {
+        type Float = f64;
+        type Input = f64;
+        type Output = f64;
+        type Error = std::convert::Infallible;
+        fn fallible_integrand(&self, x: &f64) -> Result<f64, Self::Error> {
+            Ok(if *x == 0.5 { f64::NAN } else { x * x })
+        }
+    }
+    #[test]
+    fn recursive_nonfinite_split_keeps_owned_samples() {
+        let rule = GaussKronrod::<f64>::new(GaussKronrodConfig {
+            singularity_handling: SingularityHandling::RecursiveSplit { max_depth: 4 },
+            ..GaussKronrodConfig::default()
+        });
+        let mut work = PanelScratch::default();
+        let piece = crate::LineSegment::new(0., 1.);
+        let segments = rule
+            .integrate_piece_with_policy(
+                &IsolatedNonfinite,
+                &piece,
+                PathKey::new(0),
+                true,
+                &mut work,
+            )
+            .unwrap();
+        assert_eq!(segments.len(), 2);
+        assert!((segments.iter().map(|s| s.result).sum::<f64>() - 1. / 3.).abs() < 1e-14);
+        empty(&work);
+        assert_eq!(
+            segments
+                .iter()
+                .map(|s| s.samples.as_ref().unwrap().samples.len())
+                .sum::<usize>(),
+            42
+        );
+    }
+    struct Inner;
+    impl crate::Integrable for Inner {
+        type Float = f64;
+        type Input = f64;
+        type Output = f64;
+        fn integrand(&self, x: &f64) -> f64 {
+            *x
+        }
+    }
+    struct Nested;
+    impl crate::Integrable for Nested {
+        type Float = f64;
+        type Input = f64;
+        type Output = f64;
+        fn integrand(&self, x: &f64) -> f64 {
+            let inner = crate::integrate_real(
+                Inner,
+                vec![0., 1.],
+                crate::IntegratorConfig::default().with_tolerance_window(1),
+            )
+            .unwrap();
+            x * inner.integral
+        }
+    }
+    #[test]
+    fn nested_integrations_keep_scratch_state_local() {
+        let r = crate::integrate_real(
+            Nested,
+            vec![0., 1.],
+            crate::IntegratorConfig::default().with_tolerance_window(1),
+        )
+        .unwrap();
+        assert!((r.integral - 0.25).abs() < 1e-13);
     }
 }

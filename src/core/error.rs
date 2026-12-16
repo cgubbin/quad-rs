@@ -6,6 +6,10 @@ use crate::storage::SegmentHeapError;
 pub enum IntegratorError<T, E> {
     #[error("exceeded the maximum number of function evaluations before convergence")]
     ExceededMaxFunctionEvaluations,
+    #[error(
+        "refinement lost previously observed response near {point:?}; supply feature boundaries"
+    )]
+    UnresolvedRefinement { point: T },
     #[error("non-finite error estimate")]
     NonFiniteErrorEstimate,
     #[error("no segments found")]

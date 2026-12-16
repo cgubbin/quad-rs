@@ -1,6 +1,6 @@
 use crate::{
-    ContourPiece, IntegrationOutput, SegmentHeap,
-    core::{QuadratureSamples, Segment},
+    ContourPiece, ErrorNorm, IntegrationOutput, SegmentHeap,
+    core::{PanelScratch, QuadratureSamples, Segment},
     storage::SegmentHeapError,
 };
 
@@ -13,7 +13,7 @@ use trellis_runner::{Progress, ProgressDiagnostics, TrellisFloat, UserState};
 /// quadrature algorithm. It intentionally does not store the current integral
 /// estimate directly: the integral and error are derived from the active
 /// segments, which remain the single source of truth.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct IntegrationState<P, O, F>
 where
     F: PartialOrd + PartialEq,
@@ -21,12 +21,32 @@ where
 {
     /// Active integration segments ordered by local error estimate.
     segments: SegmentHeap<P, O, F>,
+    pub(crate) scratch: PanelScratch<O>,
 
     /// Number of integrand evaluations performed by this algorithm.
     evaluations: usize,
 
     /// Number of adaptive segment refinements performed.
     refinements: usize,
+
+    /// Output reduction used by both local estimates and global tolerance scaling.
+    error_norm: ErrorNorm,
+}
+
+impl<P, O, F> Default for IntegrationState<P, O, F>
+where
+    F: Float,
+    P: ContourPiece<Float = F>,
+{
+    fn default() -> Self {
+        Self {
+            segments: SegmentHeap::default(),
+            scratch: PanelScratch::default(),
+            evaluations: 0,
+            refinements: 0,
+            error_norm: ErrorNorm::default(),
+        }
+    }
 }
 
 pub(crate) struct IntegrationSummary<I, O, F> {
@@ -58,9 +78,16 @@ where
     pub(crate) fn new() -> Self {
         Self {
             segments: SegmentHeap::empty(),
+            scratch: PanelScratch::default(),
             evaluations: 0,
             refinements: 0,
+            error_norm: ErrorNorm::default(),
         }
+    }
+
+    pub(crate) fn with_error_norm(mut self, error_norm: ErrorNorm) -> Self {
+        self.error_norm = error_norm;
+        self
     }
 
     /// Pushes segments into the heap.
@@ -161,11 +188,16 @@ where
             unreachable!("IntegrationState is always initialised if segments is empty");
         };
 
-        let measure = integral.mean_component();
+        let measure = integral.reduce_error(self.error_norm);
         let absolute_error = self.error();
 
-        let scale = Float::max(measure, F::one());
-        let relative_error = absolute_error / scale;
+        let relative_error = if measure > F::zero() {
+            absolute_error / measure
+        } else if absolute_error == F::zero() {
+            F::zero()
+        } else {
+            <F as Float>::infinity()
+        };
 
         Some(Progress::Report {
             measure,
@@ -176,5 +208,54 @@ where
                 step_size: None,
             },
         })
+    }
+}
+
+#[cfg(all(test, feature = "ndarray"))]
+mod error_contract_tests {
+    use super::*;
+    use crate::LineSegment;
+    use ndarray::array;
+    #[test]
+    fn relative_scale_uses_selected_output_reduction() {
+        for (mode, scale) in [(ErrorNorm::Mean, 50.5), (ErrorNorm::Max, 100.)] {
+            let mut s = IntegrationState::new().with_error_norm(mode);
+            s.push(Segment {
+                piece: LineSegment::new(0., 1.),
+                result: array![1., 100.],
+                error: 1e-6,
+                samples: None,
+                key: crate::core::PathKey::new(0),
+            })
+            .unwrap();
+            match s.progress().unwrap() {
+                Progress::Report {
+                    measure,
+                    diagnostics,
+                } => {
+                    assert_eq!(measure, scale);
+                    assert_eq!(diagnostics.relative_error, Some(1e-6 / scale));
+                }
+                other => panic!("unexpected progress: {other:?}"),
+            }
+        }
+    }
+    #[test]
+    fn zero_scale_with_positive_error_is_not_relative_convergence() {
+        let mut s = IntegrationState::new();
+        s.push(Segment {
+            piece: LineSegment::new(0., 1.),
+            result: array![0., 0.],
+            error: 1e-16,
+            samples: None,
+            key: crate::core::PathKey::new(0),
+        })
+        .unwrap();
+        match s.progress().unwrap() {
+            Progress::Report { diagnostics, .. } => {
+                assert_eq!(diagnostics.relative_error, Some(f64::INFINITY))
+            }
+            other => panic!("unexpected progress: {other:?}"),
+        }
     }
 }

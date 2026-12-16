@@ -1,0 +1,12 @@
+[package]
+name="quad-output-cost-probe"
+version="0.0.0"
+edition="2024"
+publish=false
+[features]
+count=[]
+[dependencies]
+quad-rs={path="../..",features=["ndarray"]}
+num-complex="0.4"
+nalgebra="0.33"
+ndarray="0.15.6"

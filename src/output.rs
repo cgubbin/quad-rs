@@ -29,10 +29,12 @@ use crate::IntegrableFloat;
 /// error is converted to the scalar value used by the adaptive controller.
 #[derive(Copy, Clone, Debug, PartialEq, Default)]
 pub enum ErrorNorm {
-    /// Use the arithmetic mean of component magnitudes.
+    /// Use the arithmetic mean of component magnitudes throughout estimation
+    /// and global relative-tolerance scaling.
     Mean,
 
-    /// Use the largest component magnitude.
+    /// Use the largest component magnitude throughout estimation and global
+    /// relative-tolerance scaling.
     #[default]
     Max,
 }
@@ -62,11 +64,39 @@ pub trait IntegrationOutput<S>: Clone + Default {
     fn sub(&self, other: &Self) -> Self;
     fn mul_scalar(&self, scalar: &S) -> Self;
 
+    /// Add `other` to this value, allowing reuse of its storage.
+    ///
+    /// The default is `*self = self.add(other)`. Overrides must preserve the
+    /// shape, arithmetic order and numerical behaviour of that operation.
+    #[inline]
+    fn accumulate(&mut self, other: &Self) {
+        *self = self.add(other);
+    }
+
+    /// Add a scaled value, allowing reuse of this value's storage.
+    ///
+    /// The default evaluates `other.mul_scalar(scalar)` before `self.add`.
+    /// Overrides must preserve that grouping and existing broadcast behaviour.
+    #[inline]
+    fn accumulate_scaled(&mut self, other: &Self, scalar: &S) {
+        *self = self.add(&other.mul_scalar(scalar));
+    }
+
     /// Returns a scalar magnitude for this output.
     ///
     /// For scalar outputs this is the absolute value or complex modulus. For
     /// array-like outputs this should return a norm-like aggregate magnitude.
     fn modulus(&self) -> Self::Float;
+
+    /// Reduce `self - other` using the configured error metric.
+    ///
+    /// The default is `self.sub(other).reduce_error(mode)`. Overrides may avoid
+    /// the temporary, but must preserve subtraction, reduction order, layouts,
+    /// broadcasting, empty outputs and nonfinite behaviour.
+    #[inline]
+    fn difference_error(&self, other: &Self, mode: ErrorNorm) -> Self::Float {
+        self.sub(other).reduce_error(mode)
+    }
 
     /// Returns `false` if this output contains `NaN` or infinity.
     fn is_finite(&self) -> bool;
@@ -497,6 +527,50 @@ where
 
     fn mul_scalar(&self, scalar: &f64) -> Self {
         self.mapv(|value| value * *scalar)
+    }
+
+    // Preserve the reference Add expression explicitly.
+    #[allow(clippy::assign_op_pattern)]
+    #[inline]
+    fn accumulate(&mut self, other: &Self) {
+        if self.raw_dim() != other.raw_dim() {
+            *self = <Self as IntegrationOutput<f64>>::add(self, other);
+            return;
+        }
+        self.zip_mut_with(other, |a, b| *a = *a + *b);
+    }
+
+    // Preserve the reference Add expression explicitly.
+    #[allow(clippy::assign_op_pattern)]
+    #[inline]
+    fn accumulate_scaled(&mut self, other: &Self, scalar: &f64) {
+        if self.raw_dim() != other.raw_dim() {
+            *self = <Self as IntegrationOutput<f64>>::add(
+                self,
+                &<Self as IntegrationOutput<f64>>::mul_scalar(other, scalar),
+            );
+            return;
+        }
+        self.zip_mut_with(other, |a, b| *a = *a + *b * *scalar);
+    }
+
+    fn difference_error(&self, other: &Self, mode: ErrorNorm) -> Self::Float {
+        if self.raw_dim() != other.raw_dim() {
+            return <Self as IntegrationOutput<f64>>::reduce_error(
+                &<Self as IntegrationOutput<f64>>::sub(self, other),
+                mode,
+            );
+        }
+        let values = || self.iter().zip(other.iter()).map(|(a, b)| (*a - *b).abs());
+        match mode {
+            ErrorNorm::Mean => {
+                if self.is_empty() {
+                    return -0.0;
+                }
+                values().sum::<f64>() / self.len() as f64
+            }
+            ErrorNorm::Max => values().fold(-0.0, |a, b| if b > a { b } else { a }),
+        }
     }
 
     fn modulus(&self) -> Self::Float {
@@ -1006,5 +1080,217 @@ mod tests {
             );
             assert!(<Array1<f64> as IntegrationOutput<f64>>::is_finite(&x));
         }
+    }
+}
+
+#[cfg(all(test, feature = "ndarray"))]
+mod accumulation_tests {
+    use super::*;
+    use ndarray::{Array2, Axis};
+    fn same(a: &Array2<Complex<f64>>, b: &Array2<Complex<f64>>) {
+        assert_eq!(a.shape(), b.shape());
+        for (a, b) in a.iter().zip(b.iter()) {
+            assert_eq!(a.re.to_bits(), b.re.to_bits());
+            assert_eq!(a.im.to_bits(), b.im.to_bits());
+        }
+    }
+    #[test]
+    fn owned_accumulation_preserves_layout_independent_values_and_broadcasting() {
+        let a = Array2::from_shape_fn((2, 3), |(i, j)| {
+            Complex::new((i * 3 + j) as f64 * 0.1, -0.3)
+        });
+        let b = Array2::from_shape_fn((2, 3), |(i, j)| Complex::new(-0.2, (i + j) as f64 * 0.07));
+        let mut inverted = a.clone();
+        inverted.invert_axis(Axis(1));
+        for (a, b) in [
+            (a.clone(), b.clone()),
+            (a.clone().reversed_axes(), b.clone().reversed_axes()),
+            (inverted, b.clone()),
+            (a.clone(), Array2::from_elem((1, 3), Complex::new(0.2, 0.3))),
+            (Array2::zeros((0, 0)), Array2::zeros((0, 0))),
+        ] {
+            let mut plain = a.clone();
+            <Array2<Complex<f64>> as IntegrationOutput<f64>>::accumulate(&mut plain, &b);
+            same(&plain, &(&a + &b));
+            let mut scaled = a.clone();
+            <Array2<Complex<f64>> as IntegrationOutput<f64>>::accumulate_scaled(
+                &mut scaled,
+                &b,
+                &0.37,
+            );
+            same(&scaled, &(&a + &b.mapv(|v| v * 0.37)));
+        }
+    }
+}
+
+#[cfg(all(test, feature = "ndarray"))]
+mod accumulation_dtype_tests {
+    use super::*;
+    use ndarray::{Array2, Axis};
+    trait Bits {
+        fn bits(&self) -> Vec<u64>;
+    }
+    impl Bits for f64 {
+        fn bits(&self) -> Vec<u64> {
+            vec![self.to_bits()]
+        }
+    }
+    impl Bits for f32 {
+        fn bits(&self) -> Vec<u64> {
+            vec![self.to_bits() as u64]
+        }
+    }
+    impl Bits for Complex<f64> {
+        fn bits(&self) -> Vec<u64> {
+            vec![self.re.to_bits(), self.im.to_bits()]
+        }
+    }
+    impl Bits for Complex<f32> {
+        fn bits(&self) -> Vec<u64> {
+            vec![self.re.to_bits() as u64, self.im.to_bits() as u64]
+        }
+    }
+    macro_rules! check {
+        ($name:ident,$element:ty,$scalar:ty,$weight:expr,$value:expr) => {
+            #[test]
+            fn $name() {
+                for width in [0, 1, 3, 16, 256] {
+                    let make = $value;
+                    let a = Array2::<$element>::from_shape_fn((2, width), |(i, j)| {
+                        make((i * width + j) as i32)
+                    });
+                    let b = a.mapv(|v| v + make(2));
+                    let mut inverted = a.clone();
+                    inverted.invert_axis(Axis(1));
+                    for (a, b) in [
+                        (a.clone(), b.clone()),
+                        (a.clone().reversed_axes(), b.clone().reversed_axes()),
+                        (inverted, b),
+                    ] {
+                        let same = |x: &Array2<$element>, y: &Array2<$element>| {
+                            assert_eq!(x.shape(), y.shape());
+                            for (x, y) in x.iter().zip(y.iter()) {
+                                assert_eq!(x.bits(), y.bits());
+                            }
+                        };
+                        let weight: $scalar = $weight;
+                        let mut x = a.clone();
+                        <Array2<$element> as IntegrationOutput<$scalar>>::accumulate(&mut x, &b);
+                        same(
+                            &x,
+                            &<Array2<$element> as IntegrationOutput<$scalar>>::add(&a, &b),
+                        );
+                        let mut x = a.clone();
+                        <Array2<$element> as IntegrationOutput<$scalar>>::accumulate_scaled(
+                            &mut x, &b, &weight,
+                        );
+                        same(
+                            &x,
+                            &<Array2<$element> as IntegrationOutput<$scalar>>::add(
+                                &a,
+                                &<Array2<$element> as IntegrationOutput<$scalar>>::mul_scalar(
+                                    &b, &weight,
+                                ),
+                            ),
+                        );
+                        let x = <Array2<$element> as IntegrationOutput<$scalar>>::difference_error(
+                            &a,
+                            &b,
+                            ErrorNorm::Max,
+                        );
+                        let y = <Array2<$element> as IntegrationOutput<$scalar>>::reduce_error(
+                            &<Array2<$element> as IntegrationOutput<$scalar>>::sub(&a, &b),
+                            ErrorNorm::Max,
+                        );
+                        assert_eq!(x.bits(), y.bits());
+                    }
+                }
+            }
+        };
+    }
+    check!(real32, f32, f32, 0.37, |k: i32| k as f32 * 0.03 - 0.7);
+    check!(real64, f64, f64, 0.37, |k: i32| k as f64 * 0.03 - 0.7);
+    check!(complex32_real, Complex<f32>, f32, 0.37, |k: i32| {
+        Complex::new(k as f32 * 0.03 - 0.7, -0.2)
+    });
+    check!(
+        complex32_complex,
+        Complex<f32>,
+        Complex<f32>,
+        Complex::new(0.37, -0.17),
+        |k: i32| Complex::new(k as f32 * 0.03 - 0.7, -0.2)
+    );
+    check!(complex64_real, Complex<f64>, f64, 0.37, |k: i32| {
+        Complex::new(k as f64 * 0.03 - 0.7, -0.2)
+    });
+    check!(
+        complex64_complex,
+        Complex<f64>,
+        Complex<f64>,
+        Complex::new(0.37, -0.17),
+        |k: i32| Complex::new(k as f64 * 0.03 - 0.7, -0.2)
+    );
+}
+
+#[cfg(all(test, feature = "ndarray"))]
+mod norm_aware_difference_tests {
+    use super::*;
+    use ndarray::{Array2, Axis};
+    #[test]
+    fn borrowed_difference_matches_owned_reduction_for_both_metrics() {
+        let a = Array2::from_shape_fn((2, 3), |(i, j)| {
+            Complex::new((i * 3 + j) as f64 * 0.2, -0.3)
+        });
+        let b = a.mapv(|v| v * 0.7);
+        let mut reversed = a.clone();
+        reversed.invert_axis(Axis(1));
+        let mut cases = vec![
+            (a.clone(), b.clone()),
+            (a.clone().reversed_axes(), b.reversed_axes()),
+            (reversed, a.clone()),
+            (a, Array2::from_elem((1, 3), Complex::new(0.2, 0.1))),
+            (Array2::zeros((0, 0)), Array2::zeros((0, 0))),
+        ];
+        for value in [f64::NAN, f64::INFINITY, 1e150, 1e-300, -0.0] {
+            cases.push((
+                Array2::from_elem((2, 3), Complex::new(value, 0.)),
+                Array2::zeros((2, 3)),
+            ));
+        }
+        for mode in [ErrorNorm::Mean, ErrorNorm::Max] {
+            for (a, b) in &cases {
+                let expected =
+                    <Array2<Complex<f64>> as IntegrationOutput<f64>>::reduce_error(&(a - b), mode);
+                let actual =
+                    <Array2<Complex<f64>> as IntegrationOutput<f64>>::difference_error(a, b, mode);
+                if expected.is_nan() {
+                    assert!(actual.is_nan())
+                } else {
+                    assert_eq!(actual.to_bits(), expected.to_bits())
+                }
+            }
+        }
+    }
+    #[test]
+    fn independent_mean_and_max_values_are_distinct() {
+        let a = Array2::from_shape_vec((1, 2), vec![Complex::new(3., 4.), Complex::new(0., 0.)])
+            .unwrap();
+        let b = Array2::zeros((1, 2));
+        assert_eq!(
+            <Array2<Complex<f64>> as IntegrationOutput<f64>>::difference_error(
+                &a,
+                &b,
+                ErrorNorm::Mean
+            ),
+            2.5
+        );
+        assert_eq!(
+            <Array2<Complex<f64>> as IntegrationOutput<f64>>::difference_error(
+                &a,
+                &b,
+                ErrorNorm::Max
+            ),
+            5.
+        );
     }
 }

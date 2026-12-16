@@ -235,7 +235,7 @@ where
 
     integrator
         .build_for(Infallible(problem))
-        .with_initial_state(IntegrationState::new())
+        .with_initial_state(IntegrationState::new().with_error_norm(config.error_norm))
         .and_policy(AbsoluteTolerancePolicy::new(
             config.absolute_tolerance,
             config.tolerance_window,
@@ -279,7 +279,7 @@ where
 
     integrator
         .build_for(Infallible(problem))
-        .with_initial_state(IntegrationState::new())
+        .with_initial_state(IntegrationState::new().with_error_norm(config.error_norm))
         .and_policy(AbsoluteTolerancePolicy::new(
             config.absolute_tolerance,
             config.tolerance_window,
@@ -312,7 +312,7 @@ where
 
     integrator
         .build_for(problem)
-        .with_initial_state(IntegrationState::new())
+        .with_initial_state(IntegrationState::new().with_error_norm(config.error_norm))
         .and_policy(AbsoluteTolerancePolicy::new(
             config.absolute_tolerance,
             config.tolerance_window,
@@ -356,7 +356,7 @@ where
 
     integrator
         .build_for(problem)
-        .with_initial_state(IntegrationState::new())
+        .with_initial_state(IntegrationState::new().with_error_norm(config.error_norm))
         .and_policy(AbsoluteTolerancePolicy::new(
             config.absolute_tolerance,
             config.tolerance_window,

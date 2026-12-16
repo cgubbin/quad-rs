@@ -235,7 +235,13 @@ mod contour_indent_tests {
         let f = Infallible(ComplexFn(|z: &Complex<f64>| Complex::new(1.0, 0.0) / *z));
 
         let segment = gk
-            .integrate_piece(&f, &arc, crate::core::PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &arc,
+                crate::core::PathKey::new(0),
+                false,
+                &mut crate::core::PanelScratch::default(),
+            )
             .unwrap();
 
         assert_complex_close(segment.result, Complex::new(0.0, -std::f64::consts::PI));
@@ -267,10 +273,22 @@ mod contour_indent_tests {
         };
 
         let left_segment = gk
-            .integrate_piece(&f, &left_arc, crate::core::PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &left_arc,
+                crate::core::PathKey::new(0),
+                false,
+                &mut crate::core::PanelScratch::default(),
+            )
             .unwrap();
         let right_segment = gk
-            .integrate_piece(&f, &right_arc, crate::core::PathKey::new(0), false)
+            .integrate_piece(
+                &f,
+                &right_arc,
+                crate::core::PathKey::new(0),
+                false,
+                &mut crate::core::PanelScratch::default(),
+            )
             .unwrap();
 
         // Upper indentation from -r to +r is clockwise: ∫ dz/z = -iπ.

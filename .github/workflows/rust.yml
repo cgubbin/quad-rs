@@ -7,18 +7,24 @@ env:
 
 jobs:
   test:
-    name: Test
+    name: Test (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        toolchain: [stable, '1.87.0']
     steps:
       - uses: actions/checkout@v2
       - uses: actions-rs/toolchain@v1
         with:
           profile: minimal
-          toolchain: stable
+          toolchain: ${{ matrix.toolchain }}
           override: true
       - uses: actions-rs/cargo@v1
         with:
           command: test
+          args: --all-features
+      - name: Test without optional features
+        run: cargo test --no-default-features
 
   fmt:
     name: Rustfmt
@@ -48,7 +54,7 @@ jobs:
       - uses: actions-rs/clippy-check@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          args: -- -D warnings
+          args: --all-targets --all-features -- -D warnings
 
   coverage:
     name: Code coverage
@@ -69,4 +75,4 @@ jobs:
           tool: cargo-tarpaulin@0.38.1
 
       - name: Run cargo-tarpaulin
-        run: cargo tarpaulin --ignore-tests --out Xml
+        run: cargo tarpaulin --all-features --ignore-tests --out Xml
