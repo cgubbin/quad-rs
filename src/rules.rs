@@ -78,6 +78,9 @@ impl<I, F> QuadratureLevel<I, F> {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum RuleError {
+    /// Invalid smooth periodic map geometry.
+    #[error("invalid periodic map centre, axes, radius or rotation")]
+    InvalidPeriodicMap,
     /// Invalid nested-rule interval count or unresolved parameter spacing.
     #[error("invalid nested-rule interval count or parameter resolution")]
     InvalidNestedRule,
@@ -326,3 +329,7 @@ pub use evaluate::{
     BatchEvaluationError, EvaluationCache, EvaluationFailure, EvaluationLimits, EvaluationReport,
     EvaluationStop, EvaluationTolerance, RefinementRule, evaluate_levels,
 };
+mod maps;
+pub use maps::{Circle, Ellipse};
+mod rate;
+pub use rate::{GeometricRate, PeriodicLevelEvidence, fit_periodic_rate};

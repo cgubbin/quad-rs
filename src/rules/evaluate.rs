@@ -97,13 +97,15 @@ pub struct EvaluationReport<O, F> {
     pub level_difference: Option<F>,
     /// Simpson difference/15, or raw periodic difference; smoothness-dependent.
     pub error_indicator: Option<F>,
+    /// Complete-level differences for optional diagnostics; excludes initial level.
+    pub level_history: Vec<super::PeriodicLevelEvidence<F>>,
     pub evaluations: usize,
     pub completed_levels: usize,
     pub last_level_points: usize,
     pub stop: EvaluationStop,
 }
 /// Explicit mapping, callback and numerical failures.
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum BatchEvaluationError<E> {
     InvalidLimits,
     /// Samples disappeared catastrophically under refinement; indicator is unresolved.
@@ -150,6 +152,7 @@ where
         estimate: None,
         level_difference: None,
         error_indicator: None,
+        level_history: Vec::new(),
         evaluations: 0,
         completed_levels: 0,
         last_level_points: 0,
@@ -306,6 +309,13 @@ where
         } else {
             false
         };
+        if let Some(d) = difference {
+            report.level_history.push(super::PeriodicLevelEvidence {
+                points: count,
+                difference: d,
+                magnitude: total.reduce_error(limits.error_norm),
+            });
+        }
         report.error_indicator = indicator;
         report.estimate = Some(total);
         report.level_difference = difference;

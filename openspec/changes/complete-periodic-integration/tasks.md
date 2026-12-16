@@ -1,0 +1,6 @@
+- [x] Reconcile original issue15–17 requirements with released0.6.0.
+- [x] Implement and qualify reusable Circle/Ellipse maps.
+- [x] Implement periodic complex-entrypoint dispatch, count limits and option compatibility.
+- [x] Implement empirical geometric-rate evidence and independent convergence controls.
+- [ ] Complete original-requirement audit, scientific/API review and exact-head qualification.
+- [ ] Merge and publish one0.7.0 release, then verify registry-only consumers.
