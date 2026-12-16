@@ -1,6 +1,6 @@
 # quad-rs
 
-Adaptive real and complex numerical integration.
+Adaptive real and complex numerical integration. Requires Rust 1.87 or later.
 
 `quad-rs` provides adaptive Gauss–Kronrod quadrature for real intervals,
 complex contours, and user-defined parameterised integration paths.

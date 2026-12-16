@@ -11,3 +11,5 @@ Compute variation for g(t)=f(z(t))z′(t), t∈[0,1], about its mean K. Use the 
 ## Impact
 
 Implementation and targeted numerical regressions in quad-rs. Versions and dependency constraints remain unchanged in this PR; publication is a separate coordinated gate.
+
+The compiler minimum is declared and tested as Rust 1.87, matching the existing trellis-runner 0.6 dependency. Rust 1.85 cannot compile that dependency's integer is_multiple_of calls. No dependency version is changed.
