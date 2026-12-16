@@ -190,7 +190,10 @@ where
 
         let first = iter.next()?.result.clone();
 
-        Some(iter.fold(first, |total, segment| total.add(&segment.result)))
+        Some(iter.fold(first, |mut total, segment| {
+            total.accumulate(&segment.result);
+            total
+        }))
     }
 
     /// Returns all stored quadrature samples ordered by path position.

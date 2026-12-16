@@ -198,13 +198,19 @@ where
         self
     }
 
-    /// Set the relative tolerance at convergence
+    /// Set the relative tolerance at convergence.
+    ///
+    /// The relative diagnostic is the estimated absolute error divided by the
+    /// integral's configured output reduction. Use a nonzero absolute tolerance
+    /// for cancellation-dominated or zero-valued integrals.
     pub fn with_relative_tolerance(mut self, tolerance: F) -> Self {
         self.relative_tolerance = tolerance;
         self
     }
 
-    /// Set the absolute tolerance at convergence
+    /// Set the absolute tolerance at convergence.
+    ///
+    /// Error estimates use the same Mean/Max output reduction throughout.
     pub fn with_absolute_tolerance(mut self, tolerance: F) -> Self {
         self.absolute_tolerance = tolerance;
         self

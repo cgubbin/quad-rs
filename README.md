@@ -114,6 +114,9 @@ let config = IntegratorConfig::default()
     .store_segment_data();
 ```
 
+For tolerance semantics, parameterised-contour weights and narrow-feature
+subdivision, see [error control](docs/error-control.md).
+
 ## Infinite and oscillatory integrals
 
 The current algorithms operate on finite contour pieces.

@@ -159,6 +159,7 @@ where
                 piece,
                 key,
                 self.store_segment_data,
+                &mut state.scratch,
             )?;
             state.record_evaluations(segments.len() * self.inner.evaluations_per_segment());
             state.record_refinements(segments.len());
@@ -178,9 +179,12 @@ where
         }
         let worst_segment = state.pop_worst().ok_or(IntegratorError::NoSegments)?;
 
-        let new_segments =
-            self.inner
-                .refine_segment(problem, worst_segment, self.store_segment_data)?;
+        let new_segments = self.inner.refine_segment(
+            problem,
+            worst_segment,
+            self.store_segment_data,
+            &mut state.scratch,
+        )?;
 
         state.record_evaluations(new_segments.len() * self.inner.evaluations_per_segment());
         state.record_refinements(new_segments.len());
