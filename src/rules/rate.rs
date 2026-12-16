@@ -8,7 +8,7 @@ pub struct PeriodicLevelEvidence<F> {
     pub points: usize,
     /// Norm of the difference of consecutive complete estimates.
     pub difference: F,
-    /// Magnitude scale of the estimates, used to reject roundoff-dominated data.
+    /// Weighted sample magnitude scale, used to reject roundoff-dominated data.
     pub magnitude: F,
 }
 /// A local exponential fit to periodic successive-level differences.

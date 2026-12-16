@@ -167,11 +167,10 @@ where
         summary: RunSummary {
             iterations: refinements,
             elapsed: start.elapsed(),
-            best_measure: if <F as num_traits::Float>::is_finite(error) {
-                Some(error)
-            } else {
-                None
-            },
+            best_measure: history
+                .iter()
+                .map(|level| level.difference)
+                .reduce(<F as num_traits::Float>::min),
         },
         samples: None,
         periodic: Some(PeriodicDiagnostics {

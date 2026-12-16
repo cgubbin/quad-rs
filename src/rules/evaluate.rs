@@ -313,7 +313,8 @@ where
             report.level_history.push(super::PeriodicLevelEvidence {
                 points: count,
                 difference: d,
-                magnitude: total.reduce_error(limits.error_norm),
+                // Cancellation can make the integral norm tiny while sample rounding remains large.
+                magnitude: Float::max(sampled_scale, total.reduce_error(limits.error_norm)),
             });
         }
         report.error_indicator = indicator;

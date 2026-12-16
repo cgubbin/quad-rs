@@ -237,3 +237,33 @@ fn single_precision_periodic_entrypoint() {
         EvaluationStop::ToleranceIndicator
     );
 }
+#[test]
+fn cancellation_does_not_create_a_roundoff_rate_fit() {
+    struct Primitive;
+    impl Integrable for Primitive {
+        type Float = f64;
+        type Input = C;
+        type Output = C;
+        fn integrand(&self, z: &C) -> C {
+            *z * *z
+        }
+    }
+    let options = PeriodicOptions {
+        initial_points: 16,
+        maximum_points: 128,
+        ..PeriodicOptions::default()
+    };
+    let config = IntegratorConfig::default()
+        .with_absolute_tolerance(0.0)
+        .with_relative_tolerance(0.0);
+    let result = integrate_complex(
+        Primitive,
+        PeriodicContour::new(Circle::<f64>::new(C::new(0.0, 0.0), 1.0).unwrap(), options),
+        config,
+    )
+    .unwrap();
+    assert!(result.integral.norm() < 1e-13);
+    let evidence = result.periodic.unwrap();
+    assert!(evidence.rate.is_none());
+    assert!(evidence.levels.iter().all(|l| l.magnitude > 1.0));
+}
