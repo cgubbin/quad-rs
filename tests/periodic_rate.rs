@@ -37,3 +37,15 @@ fn rejects_roundoff_aliasing_and_invalid_history() {
     assert!(fit_periodic_rate(&data).is_none());
     assert!(fit_periodic_rate(&data[..2]).is_none());
 }
+#[test]
+fn unrepresentable_extrapolation_is_unavailable() {
+    let data: Vec<_> = [(8, 1e300), (16, 1.0), (32, 1e-300)]
+        .into_iter()
+        .map(|(points, difference)| PeriodicLevelEvidence {
+            points,
+            difference,
+            magnitude: 0.0f64,
+        })
+        .collect();
+    assert!(fit_periodic_rate(&data).is_none());
+}

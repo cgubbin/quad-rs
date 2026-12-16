@@ -84,7 +84,7 @@ pub fn fit_periodic_rate<F: Float + FromPrimitive>(
     let ratio = (-decay * scale).exp();
     let error = last.difference * ratio / (F::one() - ratio);
     let residual = (residual / count).sqrt();
-    if !error.is_finite() || !residual.is_finite() {
+    if !error.is_finite() || error <= F::zero() || !residual.is_finite() {
         return None;
     }
     Some(GeometricRate {
