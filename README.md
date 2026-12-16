@@ -156,3 +156,6 @@ Lower-level types such as segment heaps and Gauss–Kronrod internals are
 implementation details.
 
 License: MIT OR Apache-2.0
+
+For fixed periodic levels with explicit phase and reuse contracts, see
+[periodic contour rules](docs/periodic-rules.md) and `examples/periodic_contour.rs`.

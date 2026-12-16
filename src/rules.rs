@@ -78,6 +78,9 @@ impl<I, F> QuadratureLevel<I, F> {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum RuleError {
+    /// Invalid periodic node count, phase, or unresolved parameter spacing.
+    #[error("invalid periodic node count, phase, or parameter resolution")]
+    InvalidPeriodicRule,
     /// The indicated node has a nonfinite point, derivative or physical weight.
     #[error("nonfinite contour mapping at quadrature node {node_index}")]
     NonFiniteMapping { node_index: usize },
@@ -310,3 +313,6 @@ where
     P::Input: ComplexField<RealField = F> + Copy,
 {
 }
+
+mod periodic;
+pub use periodic::{PeriodicPhase, PeriodicTrapezoidRule};

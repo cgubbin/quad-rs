@@ -174,7 +174,8 @@ pub use core::IntegratorError;
 pub use integrable::{ComplexScalar, FallibleIntegrable, Integrable, IntegrableFloat};
 pub use output::{ErrorNorm, IntegrationOutput};
 pub use rules::{
-    GaussKronrodRule, NodeId, NodeNesting, QuadratureLevel, QuadratureNode, RuleError,
+    GaussKronrodRule, NodeId, NodeNesting, PeriodicPhase, PeriodicTrapezoidRule, QuadratureLevel,
+    QuadratureNode, RuleError,
 };
 
 use integrable::Infallible;
