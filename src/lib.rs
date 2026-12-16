@@ -174,8 +174,10 @@ pub use core::IntegratorError;
 pub use integrable::{ComplexScalar, FallibleIntegrable, Integrable, IntegrableFloat};
 pub use output::{ErrorNorm, IntegrationOutput};
 pub use rules::{
-    GaussKronrodRule, NodeId, NodeNesting, PeriodicPhase, PeriodicTrapezoidRule, QuadratureLevel,
-    QuadratureNode, RuleError, SimpsonRule,
+    BatchEvaluationError, EvaluationCache, EvaluationFailure, EvaluationLimits, EvaluationReport,
+    EvaluationStop, EvaluationTolerance, GaussKronrodRule, NodeId, NodeNesting, PeriodicPhase,
+    PeriodicTrapezoidRule, QuadratureLevel, QuadratureNode, RefinementRule, RuleError, SimpsonRule,
+    evaluate_levels,
 };
 
 use integrable::Infallible;

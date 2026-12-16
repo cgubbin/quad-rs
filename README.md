@@ -159,3 +159,7 @@ License: MIT OR Apache-2.0
 
 For fixed periodic levels with explicit phase and reuse contracts, see
 [periodic contour rules](docs/periodic-rules.md) and `examples/periodic_contour.rs`.
+
+For nested Simpson levels, ordered fallible batches, opt-in caching and explicit
+budgets, see [bounded level evaluation](docs/batched-levels.md) and
+`examples/bounded_levels.rs`.

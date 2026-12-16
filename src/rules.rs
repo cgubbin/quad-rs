@@ -321,3 +321,8 @@ mod periodic;
 pub use periodic::{PeriodicPhase, PeriodicTrapezoidRule};
 mod nested;
 pub use nested::SimpsonRule;
+mod evaluate;
+pub use evaluate::{
+    BatchEvaluationError, EvaluationCache, EvaluationFailure, EvaluationLimits, EvaluationReport,
+    EvaluationStop, EvaluationTolerance, RefinementRule, evaluate_levels,
+};
