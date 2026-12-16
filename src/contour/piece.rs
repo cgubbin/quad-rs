@@ -24,13 +24,13 @@ use std::ops::Range;
 
 use crate::integrable::ComplexScalar;
 
-/// A single parametric piece of an integration contour.
+/// A continuous map from the unit parameter interval to the input domain.
 ///
-/// A `ContourPiece` maps the reference interval `t ∈ [0, 1]` to the physical
+/// A `ContourMap` maps the reference interval `t ∈ [0, 1]` to the physical
 /// integration domain.
 ///
-/// The adaptive integrator uses this trait to evaluate quadrature nodes,
-/// compute geometric weights, and subdivide pieces during refinement.
+/// Fixed rules use the map to evaluate nodes and physical weights. Subdivision
+/// is separate; caller-defined fixed maps need not implement it.
 ///
 /// # Required behaviour
 ///
@@ -42,7 +42,7 @@ use crate::integrable::ComplexScalar;
 /// ```
 ///
 /// for `t ∈ [0, 1]`.
-pub(crate) trait ContourPiece: Clone {
+pub trait ContourMap {
     /// Physical input type of the integrand.
     type Input: Clone + std::fmt::Debug;
 
@@ -59,7 +59,10 @@ pub(crate) trait ContourPiece: Clone {
     /// This is the geometric Jacobian `dz/dt`. The quadrature weight at each node
     /// is multiplied by this value.
     fn derivative(&self, t: Self::Float) -> Self::Input;
+}
 
+/// A contour map with the subdivision operations used by the adaptive driver.
+pub(crate) trait ContourPiece: ContourMap + Clone {
     /// Returns a characteristic physical size for this piece.
     ///
     /// This value is used to decide whether a piece is too small to subdivide
@@ -123,7 +126,7 @@ impl<F: ComplexScalar> ContourSegment<F> {
     }
 }
 
-impl<F> ContourPiece for ContourSegment<F>
+impl<F> ContourMap for ContourSegment<F>
 where
     F: ComplexScalar,
 {
@@ -143,7 +146,12 @@ where
             Self::CircularArc(piece) => piece.derivative(t),
         }
     }
+}
 
+impl<F> ContourPiece for ContourSegment<F>
+where
+    F: ComplexScalar,
+{
     fn length_scale(&self) -> F {
         match self {
             Self::Line(piece) => piece.length_scale(),
@@ -219,7 +227,7 @@ impl<I> LineSegment<I> {
     }
 }
 
-impl<I, F> ContourPiece for LineSegment<I>
+impl<I, F> ContourMap for LineSegment<I>
 where
     I: ComplexField<RealField = F> + Copy,
     F: Float,
@@ -234,7 +242,13 @@ where
     fn derivative(&self, _t: Self::Float) -> Self::Input {
         self.end - self.start
     }
+}
 
+impl<I, F> ContourPiece for LineSegment<I>
+where
+    I: ComplexField<RealField = F> + Copy,
+    F: Float,
+{
     fn length_scale(&self) -> Self::Float {
         (self.end - self.start).modulus()
     }
@@ -325,7 +339,7 @@ impl<F: ComplexScalar> CircularArc<F> {
     }
 }
 
-impl<F> ContourPiece for CircularArc<F>
+impl<F> ContourMap for CircularArc<F>
 where
     F: ComplexScalar,
 {
@@ -347,7 +361,12 @@ where
             self.radius * theta.cos() * dtheta_dt,
         )
     }
+}
 
+impl<F> ContourPiece for CircularArc<F>
+where
+    F: ComplexScalar,
+{
     fn length_scale(&self) -> Self::Float {
         self.radius * (self.theta1 - self.theta0).abs()
     }

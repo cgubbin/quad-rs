@@ -51,6 +51,7 @@ pub use segment::{QuadratureSample, QuadratureSamples};
 
 pub use error::IntegratorError;
 
+use crate::rules::GaussKronrodView;
 use crate::{ContourPiece, ErrorNorm, FallibleIntegrable, IntegrationOutput};
 
 pub(crate) struct GaussKronrodConfig<F> {
@@ -459,16 +460,14 @@ impl<F> GaussKronrod<F> {
 
         let two_f = F::one() + F::one();
         let half_f = F::one() / two_f;
-        let half_i = Y::Input::from_real(half_f);
 
-        let t_center = half_f;
-        let point_center = piece.point(t_center);
-        let jac_center = piece.derivative(t_center);
+        let rule = GaussKronrodView::new(&self.xgk, &self.wg, &self.wgk);
+        let center = rule.center(piece);
+        let point_center = center.node.point();
+        let jac_center = center.jacobian;
         let f_center = checked_integrand(integrand, &point_center)?;
-
         let center_weight = self.wgk[self.n - 1];
-        let center_weight_i = Y::Input::from_real(center_weight) * half_i;
-        let center_physical_weight = jac_center * center_weight_i;
+        let center_physical_weight = center.node.weight();
         let center_abs_weight = jac_center.modulus() * center_weight * half_f;
 
         let centre_sample = if store_segment_samples {
@@ -484,13 +483,10 @@ impl<F> GaussKronrod<F> {
         let mut result_kronrod = f_center.mul_scalar(&center_physical_weight);
         let mut result_abs = f_center.reduce_error(self.error_norm) * center_abs_weight;
 
-        let mut result_gauss = if self.n.is_multiple_of(2) {
-            let gauss_weight = self.wg[self.n / 2 - 1];
-            let physical_weight = jac_center * Y::Input::from_real(gauss_weight * half_f);
-            Some(f_center.mul_scalar(&physical_weight))
-        } else {
-            None
-        };
+        let mut result_gauss = center
+            .node
+            .embedded_weight()
+            .map(|physical_weight| f_center.mul_scalar(&physical_weight));
 
         scratch.prepare(self.n - 1);
         let scratch_use = ScratchUse(scratch);
@@ -499,22 +495,16 @@ impl<F> GaussKronrod<F> {
         let fv2 = &mut scratch.values_right;
 
         for j in 0..self.n - 1 {
-            let t_left = (F::one() - self.xgk[j]) * half_f;
-            let t_right = (F::one() + self.xgk[j]) * half_f;
-
-            let point_left = piece.point(t_left);
-            let point_right = piece.point(t_right);
-
-            let jac_left = piece.derivative(t_left);
-            let jac_right = piece.derivative(t_right);
-
+            let (left, right) = rule.pair(piece, j);
+            let point_left = left.node.point();
+            let point_right = right.node.point();
+            let jac_left = left.jacobian;
+            let jac_right = right.jacobian;
             let f_left = checked_integrand(integrand, &point_left)?;
             let f_right = checked_integrand(integrand, &point_right)?;
-
             let wk = self.wgk[j];
-
-            let weight_left = jac_left * Y::Input::from_real(wk * half_f);
-            let weight_right = jac_right * Y::Input::from_real(wk * half_f);
+            let weight_left = left.node.weight();
+            let weight_right = right.node.weight();
 
             result_kronrod.accumulate_scaled(&f_left, &weight_left);
             result_kronrod.accumulate_scaled(&f_right, &weight_right);
@@ -523,13 +513,9 @@ impl<F> GaussKronrod<F> {
                 + f_left.reduce_error(self.error_norm) * jac_left.modulus() * wk * half_f
                 + f_right.reduce_error(self.error_norm) * jac_right.modulus() * wk * half_f;
 
-            if j % 2 == 1 {
-                let gauss_idx = j / 2;
-                let wg = self.wg[gauss_idx];
-
-                let gauss_weight_left = jac_left * Y::Input::from_real(wg * half_f);
-                let gauss_weight_right = jac_right * Y::Input::from_real(wg * half_f);
-
+            if let (Some(gauss_weight_left), Some(gauss_weight_right)) =
+                (left.node.embedded_weight(), right.node.embedded_weight())
+            {
                 let mut contribution = f_left.mul_scalar(&gauss_weight_left);
                 contribution.accumulate_scaled(&f_right, &gauss_weight_right);
 
@@ -751,6 +737,7 @@ impl<F> GaussKronrod<F> {
 #[cfg(test)]
 mod integrate_piece_tests {
     use super::*;
+    use crate::ContourMap;
     use crate::{CircularArc, LineSegment};
     use nalgebra::Complex;
 

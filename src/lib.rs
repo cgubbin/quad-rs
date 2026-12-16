@@ -163,15 +163,19 @@ mod contour;
 mod core;
 mod integrable;
 mod output;
+mod rules;
 mod solve;
 mod state;
 mod storage;
 
 pub use config::IntegratorConfig;
-pub use contour::{CircularArc, Contour, ContourSegment, IndentSide, LineSegment};
+pub use contour::{CircularArc, Contour, ContourMap, ContourSegment, IndentSide, LineSegment};
 pub use core::IntegratorError;
 pub use integrable::{ComplexScalar, FallibleIntegrable, Integrable, IntegrableFloat};
 pub use output::{ErrorNorm, IntegrationOutput};
+pub use rules::{
+    GaussKronrodRule, NodeId, NodeNesting, QuadratureLevel, QuadratureNode, RuleError,
+};
 
 use integrable::Infallible;
 pub(crate) use state::IntegrationSummary;

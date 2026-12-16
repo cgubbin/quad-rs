@@ -22,6 +22,8 @@ The crate is designed around three core ideas:
   [`IntegrationOutput`].
 - Optional storage of quadrature samples for diagnostics and plotting.
 
+For caller-owned evaluation and convergence, use the [fixed-rule API](docs/fixed-rules.md).
+
 ## Real integration
 
 ```rust

@@ -131,7 +131,7 @@ pub use deform::IndentSide;
 
 pub(crate) use piece::ContourPiece;
 
-pub use piece::{CircularArc, ContourSegment, LineSegment};
+pub use piece::{CircularArc, ContourMap, ContourSegment, LineSegment};
 
 use crate::integrable::ComplexScalar;
 
